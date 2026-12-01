@@ -8,7 +8,7 @@
    elle qui déclenche le re-téléchargement. Un appareil déjà installé garderait
    sinon l'ancien cache, et n'irait jamais chercher les fichiers ajoutés — le
    scan hors ligne ne marcherait que sur les appareils neufs. */
-const CACHE   = 'pilotshop-cache-v82';
+const CACHE   = 'pilotshop-cache-v83';
 /* Cache des ressources externes. Il ne sert plus : XLSX est désormais servi
    par l'application (vendor/). Son ancien contenu — la copie du CDN, gardée
    « cache d'abord » sous ce nom fixe et jamais revalidée — est purgé à
@@ -40,6 +40,8 @@ const PRECACHE = [
   '/preaudit.js',
   /* Tâches et réparations : à cocher en boutique, réseau ou pas. */
   '/taches.js',
+  /* Étalonnage mensuel des thermomètres : saisi en réserve, réseau ou pas. */
+  '/etalonnage.js',
   /* Tableau de bord en tête de la tour de contrôle. */
   '/tableau.js',
   /* Fiches produit du sec (« ? ») : l'inventaire se fait en réserve, sans réseau. */
