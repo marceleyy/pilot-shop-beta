@@ -137,6 +137,8 @@
      /* Tâches et réparations (taches.js) : la liste, et les photos à part. */
      ['tache:',       'checklists'],
      ['tache-photo:', 'checklists'],
+     /* Étalonnage mensuel des thermomètres (etalonnage.js) : un document par mois. */
+     ['etalonnage:',  'checklists'],
      ['hebdo',        'reglages'],
      ['catalogue:',   'reglages'],
      /* Mise en route d'une nouvelle boutique (guide.js). */
@@ -175,6 +177,8 @@
                       /* Deux iPads qui ajoutent une ligne au même moment : sans fusion,
                          la seconde écriture effaçait la ligne de l'autre. */
                       'feed:', 'pertes:',
+                      /* Tests d'étalonnage : en ajout seul, un par appareil. */
+                      'etalonnage:',
                       /* Tâches à rythme propre : un champ par tâche (id). */
                       'asynchrones'];
    const aFusionner = cle => FUSIONNER.some(p => cle.indexOf(p) === 0);
@@ -196,7 +200,7 @@
       iPads qui y posent chacun un bac ne doivent pas s'effacer. */
    /* « pertes: » : une perte retirée est marquée « supprime », comme une preuve. */
    const UNIR = ['ruptures', 'releve', 'anomalies', 'reception:', 'stock:mv:', 'stock:sec-mv', 'stock:m13:', 'pointage:', 'preuves:',
-                 'feed:', 'pertes:'];
+                 'feed:', 'pertes:', 'etalonnage:'];
    const ts = x => (x && (x.a || x.at)) || '';
    /* « k » : identifiant de ligne du journal, dont « id » est celui de la personne. */
    const idLigne = x => x && (x.k || (typeof x.x === 'string' && x.par !== undefined ? 'f|' + ts(x) + '|' + x.x : x.id) || [ts(x), x.c || x.cle, x.t || x.type, x.e || x.employe || '',
@@ -4273,6 +4277,11 @@ function ouvrirPremierePeriode() {
      if (typeof alertePreAudit === 'function') {
        const ap = await alertePreAudit();
        if (ap) A.push(ap);
+     }
+     /* Étalonnage mensuel des thermomètres (etalonnage.js). */
+     if (typeof alerteEtalonnage === 'function') {
+       const ae = await alerteEtalonnage();
+       if (ae) A.push(ae);
      }
      /* Tâches et réparations en retard ou urgentes (taches.js). */
      if (typeof alerteTaches === 'function') {

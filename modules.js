@@ -972,6 +972,11 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      alertes.filter(a => a.niveau !== 'jaune').forEach(a => R.push(['bad',
        'DLC ' + (a.reste < 0 ? 'dépassée' : 'dans ' + a.reste + ' j') + ' : ' + a.produit,
        'Produit non ouvert reçu le ' + fmtDC(a.recuLe) + '. À écouler ou à jeter.', 'stock']));
+     /* Étalonnage mensuel des thermomètres (etalonnage.js). */
+     if (typeof alerteEtalonnage === 'function') {
+       const ae = await alerteEtalonnage();
+       if (ae) R.push(ae);
+     }
    
      const phase = STATE.phase === 'service' ? 'service' : STATE.phase;
      /* Le service a désormais sa propre liste : réassort, remontée des glaces,
@@ -1919,6 +1924,8 @@ V.temp = async function () {
   const j = V.temp._d;
   const rec = await DB.get('temp:' + j, {});
   if (!rec.valide) rec.valide = {};
+  /* État de l'étalonnage du mois, sous le relevé (etalonnage.js). */
+  const ligneEtal = typeof ligneEtalonnageFrigos === 'function' ? await ligneEtalonnageFrigos() : '';
 
   /* Un seul moment à l'écran : le matin ou le soir, jamais les deux.
      Le moment proposé dépend de l'heure et de ce qui reste à faire. */
@@ -2008,9 +2015,10 @@ V.temp = async function () {
       (vm ? '✓ Déjà validé, revalider'
           : reste.length ? 'Valider le ' + mom.label.toLowerCase() + ' (' + reste.length + ' manquante' + (reste.length > 1 ? 's' : '') + ')'
                          : 'Valider le relevé du ' + mom.label.toLowerCase()) +
-      '</button>';
+      '</button>' + ligneEtal;
 
     brancher();
+    if (ligneEtal) brancherLigneEtalonnage();
   };
 
   /* Une action corrective par moment : un champ commun validait une valeur
