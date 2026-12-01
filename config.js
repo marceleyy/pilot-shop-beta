@@ -725,7 +725,7 @@ const INVENTAIRE_SEC = [
 
   /* ==================== COULIS ET TOPPINGS ==================== */
   { id:'coulis',    sec:'Coulis et toppings', nom:'Coulis',           unite:'flacon', decimal:true,
-    variantes:['Chocolat','Pistache','Caramel','Gianduja'] },
+    variantes:['Chocolat','Pistache','Caramel','Gianduja','Amarena'] },
   { id:'topping',   sec:'Coulis et toppings', nom:'Toppings sur glace',unite:'pot', decimal:true,
     variantes:['Pistache','Noisette','Caramel','Café'] },
 
@@ -1209,7 +1209,7 @@ const FAMILLES_PRODUIT = [
      Les saveurs sont celles de la fiche : plus de dulce de leche. */
   { id:'coulis',       libelle:'Coulis',             parfums:true,  dlc:'coulis',
     unite:'flacon', unites:'flacons', lieu:'sec',
-    saveurs:['Chocolat','Pistache','Caramel','Gianduja'] },
+    saveurs:['Chocolat','Pistache','Caramel','Gianduja','Amarena'] },
   { id:'topping',      libelle:'Topping',            parfums:true,  dlc:'topping',
     unite:'pot',    unites:'pots', lieu:'sec',
     saveurs:['Pistache','Noisette','Caramel','Café'] }
