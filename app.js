@@ -4397,16 +4397,22 @@ function ouvrirPremierePeriode() {
          pastilleLien(e.caisse ? 'ok' : 'n', e.caisse ? 'Caisse faite' : 'Caisse ouverte', 'caisse') + '</div>'), 'solide') + '</div>' +
    
        carte(entete('📅', libellePeriode(per), 'Fenêtre de calcul en cours.') +
-         '<div class="grid g4">' +
+         '<div class="grid g4" id="ctl-kpi-per">' +
          kpi('Écart caisse', eur(cumulCaisse), Math.abs(cumulCaisse) > SEUILS.caisseCumulEur ? 'bad' : 'ok', 'Cumulé sur la période') +
          kpi('Jours couverts', jours.length, '', 'Depuis le ' + fmtDC(per.debut)) +
-         kpi('Ruptures', ruptures.length, ruptures.length ? 'bad' : 'ok', 'Non traitées') +
-         kpi('Périmés', perimes, perimes ? 'bad' : 'ok', 'En vitrine ou réserve') + '</div>', 'plat') +
+         /* Doublons des compteurs du tableau de bord : retirés par tdbRanger. */
+         kpi('Ruptures', ruptures.length, ruptures.length ? 'bad' : 'ok', 'Non traitées').replace('<div', '<div data-doublon="ruptures" data-n="' + ruptures.length + '"') +
+         kpi('Périmés', perimes, perimes ? 'bad' : 'ok', 'En vitrine ou réserve').replace('<div', '<div data-doublon="perimes" data-n="' + perimes + '"') + '</div>', 'plat') +
        /* Rempli par preaudit.js : conformité des registres et tâches de la semaine. */
        '<div id="ctl-conformite"></div>' +
    
+       /* #ctl-alertes : le tableau de bord (tableau.js) range ce bloc chez lui et
+          retire les alertes marquées data-doublon, qu'il montre déjà (tâches,
+          ruptures). Les produits dépassés restent : eux seuls les nomment. */
+       '<div id="ctl-alertes">' +
        (A.length ? '<div class="entete"><h3>Alertes</h3></div><div class="stack">' + A.map(a =>
-         '<div class="alerte ' + a[0] + '"><span class="ai">' + (a[0] === 'bad' ? '▲' : '●') + '</span>' +
+         '<div class="alerte ' + a[0] + '"' + (a[3] === 'taches' ? ' data-doublon="taches"' : a[3] === '#urgences' ? ' data-doublon="ruptures"' : '') +
+         '><span class="ai">' + (a[0] === 'bad' ? '▲' : '●') + '</span>' +
          '<div><b>' + esc(a[1]) + '</b><p>' + esc(a[2]) + '</p></div>' +
          '<span class="go"><button class="btn clair sm" ' + (a[3].charAt(0) === '#'
            ? 'data-ancre="' + a[3].slice(1) + '"' : 'data-go="' + a[3] + '"') +
@@ -4414,6 +4420,7 @@ function ouvrirPremierePeriode() {
            '>Ouvrir</button></span></div>').join('') + '</div>'
          : carte('<div class="alerte ok"><span class="ai">•</span><div><b>Rien à signaler</b>' +
            '<p>Aucune alerte sur la caisse, les frigos, le nettoyage et les stocks.</p></div></div>', 'plat')) +
+       '</div>' +
    
        (ruptures.length ? '<div class="entete" id="urgences" style="scroll-margin-top:90px"><h3>Urgences</h3>' +
          '<button class="btn fantome sm pousse" id="tout-traite">Tout marquer traité</button></div>' +

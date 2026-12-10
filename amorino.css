@@ -117,6 +117,15 @@ body::before{display:none!important}
 .tdb-jour.auj.ev::after{background:#E6D3B3}
 .tdb-date{background:#5B3718}
 
+/* Haut de la tour rangé dans le tableau (tdbRanger) : météo, personne en
+   service et valeur du stock sur une rangée, puis commandes et alertes. */
+#tdb-jour{margin:14px 0 16px}
+#tdb #ctl-meteo{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+#tdb #ctl-meteo > *,#tdb #ctl-meteo .card{margin:0;height:100%}
+#tdb #sous-seuil{margin-top:10px}
+#tdb #ctl-alertes .entete{margin-top:14px}
+#tdb #ctl-alertes .entete h3{font-size:14px;font-weight:700}
+
 /* --- L'impression reste sur fond blanc ------------------------------------- */
 @media print{
   html,body{background:#fff!important;color:#000}
