@@ -251,9 +251,9 @@ function tdbCourbe(v, cls) {
   const p = v.map((x, i) => [m + i * (W - 2 * m) / (v.length - 1), H - m - (x - mn) / r * (H - 2 * m)]);
   const d = p.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ');
   return '<svg class="' + cls + '" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">' +
-    '<defs><linearGradient id="tdbg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#FFD9C2" stop-opacity=".45"/><stop offset="1" stop-color="#FFD9C2" stop-opacity="0"/></linearGradient></defs>' +
+    '<defs><linearGradient id="tdbg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#E6D3B3" stop-opacity=".45"/><stop offset="1" stop-color="#E6D3B3" stop-opacity="0"/></linearGradient></defs>' +
     '<path d="' + d + ' L' + p[p.length - 1][0] + ' ' + H + ' L' + p[0][0] + ' ' + H + 'Z" fill="url(#tdbg)"/>' +
-    '<path class="tdb-trace" d="' + d + '" fill="none" stroke="#FFD9C2" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>';
+    '<path class="tdb-trace" d="' + d + '" fill="none" stroke="#E6D3B3" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>';
 }
 function tdbAnneau(part, txt) {
   const C = 2 * Math.PI * 22, x = Math.max(0, Math.min(1, part || 0));
