@@ -1326,6 +1326,9 @@ function equilibreCaisse(o) {
 
 V.caisse = async function () {
   const j = STATE.jour;
+  /* Jeton de cet affichage : après une validation, on ne redessine que si
+     c'est toujours cette caisse, ce jour-là, qui est à l'écran. */
+  const jeton = V.caisse._jeton = {};
   const r = await DB.get('caisse:' + j, {});
   /* Reprise d'une saisie interrompue. Safari décharge les onglets sous pression
      mémoire, et l'application vient de prendre 7,7 Mo pour le moteur de lecture :
@@ -1369,7 +1372,7 @@ V.caisse = async function () {
 
     $('#page').innerHTML =
       navJour(j) +
-      '<div class="tseg">' +
+      '<div class="tseg" id="caisse-tseg">' +
       [['m', 'Ouverture', 'matin'], ['s', 'Fermeture', 'soir']].map(x =>
         '<button class="' + (x[0] === mom ? 'on' : '') + '" data-mom="' + x[0] + '">' +
         ic(x[2], 20) + '<span class="tsl">' + x[1] + '</span>' +
@@ -1655,6 +1658,16 @@ V.caisse = async function () {
       verdict();
     });
     if ($('#cv')) $('#cv').onclick = async () => {
+      const bouton = $('#cv'), libelle = bouton.textContent;
+      if (bouton.disabled) return;
+      try { await validerComptage(bouton); }
+      finally {
+        /* Erreur imprévue : le bouton ne reste pas figé sur « Enregistrement… ».
+           Après un succès, dessiner() l'a déjà remplacé (isConnected faux). */
+        if (bouton.isConnected) { bouton.disabled = false; bouton.textContent = libelle; }
+      }
+    };
+    async function validerComptage(bouton) {
       /* Moment et montants pris au clic : la relecture ci-dessous peut durer
          8 s, et l'équipier peut entre-temps changer d'onglet, de jour ou
          d'écran. Relus après, c'était l'autre onglet qui était signé, et les
@@ -1668,13 +1681,16 @@ V.caisse = async function () {
       /* Un fond de « -150 » se validait. */
       if (requis.some(k => num(r[k]) < 0)) return toast('Un montant ne peut pas être négatif', 'erreur');
       champsSaisie().forEach(i => { r[i.dataset.k] = i.value; });
+      /* Bouton bloqué pour tout le monde pendant l'envoi : l'écran ne part
+         plus vers l'accueil, et un double appui signait deux fois (la seconde
+         passait pour une « revalidation » au journal). */
+      bouton.disabled = true; bouton.textContent = 'Enregistrement…';
       /* Écran ouvert avant une validation ou une correction faite sur un autre
          iPad : la fusion refuserait cette validation (correction en cours) ou la
          laisserait remplacer celle du collègue (comptage validé), sans rien dire,
          et le fil annoncerait « a validé ». L'équipier relit d'abord la fiche. */
       if (STATE.user.role !== 'manager') {
-        const bouton = $('#cv');
-        bouton.disabled = true; bouton.textContent = 'Vérification…';
+        bouton.textContent = 'Vérification…';
         const frais = await DB.get('caisse:' + j, null);
         const sig = frais && (frais[p + 'valide'] || frais[p + 'avant']);
         if (sig) {
@@ -1723,9 +1739,12 @@ V.caisse = async function () {
       await feed(avant ? 'warn' : 'ok', STATE.user.prenom + (avant ? ' a revalidé' : ' a validé') + ' le comptage ' +
         (mo === 'm' ? 'd’ouverture' : 'de fermeture') + correction);
       toast('Comptage validé');
-      /* Le manager revient à sa Tour de contrôle, pas à la vue équipier. */
-      rendre(vueAccueil());
-    };
+      /* On reste sur la caisse : le renvoi vers l'accueil passait pour un bug
+         et cachait la confirmation. L'écran redessiné montre « ✓ validé » sur
+         l'onglet, et l'équipier voit la fiche verrouillée à son nom. Parti
+         entre-temps sur un autre écran ou un autre jour, on ne l'en arrache pas. */
+      if (V.caisse._jeton === jeton && $('#caisse-tseg')) dessiner();
+    }
   }
 
   dessiner();
