@@ -3562,13 +3562,20 @@ async function securiteActive() {
    explication, on permet de créer l'équipe sur place.
    -------------------------------------------------------------------------- */
 /* Couleurs d'avatar, partagées avec l'ajout d'une personne (V.equipe).
-   Charte Amorino (Brand Book et guidelines réseaux, nov. 2026) : marrons
-   foncés et moyens, pistacchio, et leurs versions pastel. */
-const COULEURS_EQUIPE = ['#5B3718','#D6D3BE','#9B815D','#F2E9DB','#BA965D','#A7A37C','#E6D3B3'];
-/* Anciennes couleurs (bleu, terracotta…) : déjà enregistrées dans les fiches.
-   On ne réécrit rien en base, on les traduit seulement à l'affichage, chacune
-   vers la teinte de même rang pour que deux personnes restent distinctes. */
-const COULEURS_EQUIPE_AVANT = ['#7FA6A0','#C4907A','#9AA87F','#8FB4CE','#0F2027','#C9A227'];
+   Charte Amorino (Brand Book et guidelines réseaux, nov. 2026) : marrons,
+   pistacchio, et leurs déclinaisons plus claires ou plus foncées, assez
+   soutenues pour se détacher du fond beige. */
+const COULEURS_EQUIPE = ['#A7A37C','#BA965D','#5B3718','#BDB994','#CFB27E','#6B6845','#9B815D'];
+/* Anciennes couleurs (bleu, terracotta…) déjà enregistrées dans les fiches, et
+   teintes trop pâles d'un premier essai de la charte. On ne réécrit rien en
+   base : chacune est traduite à l'affichage par une table fixe (et non par
+   rang, qui changerait à chaque retouche de la palette), vers des teintes
+   toutes différentes pour que deux personnes restent distinctes. */
+const COULEURS_EQUIPE_TRADUITES = {
+  '#7FA6A0':'#A7A37C', '#C4907A':'#BA965D', '#9AA87F':'#6B6845',
+  '#8FB4CE':'#9B815D', '#0F2027':'#5B3718', '#C9A227':'#CFB27E',
+  '#D6D3BE':'#BDB994', '#F2E9DB':'#8C6B3E', '#E6D3B3':'#B39B72'
+};
 
 /* Fond et encre d'un avatar. Une couleur inconnue reçoit une teinte de la
    charte tirée de l'identifiant (toujours la même pour la même personne). */
@@ -3576,7 +3583,7 @@ function teinteAvatar(e) {
   const c = String((e && e.couleur) || '').toUpperCase();
   let fond;
   if (COULEURS_EQUIPE.indexOf(c) >= 0) fond = c;
-  else if (COULEURS_EQUIPE_AVANT.indexOf(c) >= 0) fond = COULEURS_EQUIPE[COULEURS_EQUIPE_AVANT.indexOf(c)];
+  else if (COULEURS_EQUIPE_TRADUITES[c]) fond = COULEURS_EQUIPE_TRADUITES[c];
   else {
     const cle = String((e && (e.id || e.prenom)) || c);
     let h = 0;
