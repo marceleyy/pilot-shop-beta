@@ -1303,8 +1303,11 @@
    const pastilleLien = (cls, txt, go, moment) =>
      '<button type="button" class="pill lien ' + cls + '" data-go="' + go + '"' +
      (moment ? ' data-moment="' + moment + '"' : '') + '>' + esc(txt) + '</button>';
-   const avatar = (e, cls) =>
-     '<span class="' + (cls || 'av') + '" style="background:' + esc(e.couleur) + '">' + esc(e.initiales) + '</span>';
+   const avatar = (e, cls) => {
+     const t = teinteAvatar(e);
+     return '<span class="' + (cls || 'av') + ' am" style="background:' + t.fond + ';color:' + t.encre + '">' +
+       esc(e.initiales) + '</span>';
+   };
 
    /* Prénom du premier manager de l'équipe, « le manager » à défaut. Le prénom
       était écrit en dur : une autre boutique, ou un changement de manager,
@@ -1372,7 +1375,7 @@
      STATE._pin = '';
      $('#pin-nom').textContent = e.prenom;
      $('#pin-av').textContent = e.initiales;
-     $('#pin-av').style.background = e.couleur;
+     peindreAvatar($('#pin-av'), e);
      $('#pin-aide').textContent = 'Composez votre code à 4 chiffres';
      $('#login-qui').hidden = true;
      $('#login-pin').hidden = false;
@@ -3483,7 +3486,7 @@ function majBoutonCompte() {
   if (!bc || !STATE.user) return bc;
   const ini = STATE.user.initiales || '';
   bc.textContent = ini;
-  bc.style.background = STATE.user.couleur || '#5A463A';
+  peindreAvatar(bc, STATE.user);
   bc.setAttribute('aria-label', (ini ? ini + ', ' : '') + 'compte de ' + STATE.user.prenom);
   return bc;
 }
@@ -3558,8 +3561,51 @@ async function securiteActive() {
    lancement d'un site, ou après une remise à zéro. Plutôt qu'un écran vide sans
    explication, on permet de créer l'équipe sur place.
    -------------------------------------------------------------------------- */
-/* Couleurs d'avatar, partagées avec l'ajout d'une personne (V.equipe). */
-const COULEURS_EQUIPE = ['#7FA6A0','#C4907A','#9AA87F','#8FB4CE','#0F2027','#C9A227'];
+/* Couleurs d'avatar, partagées avec l'ajout d'une personne (V.equipe).
+   Charte Amorino (Brand Book et guidelines réseaux, nov. 2026) : marrons
+   foncés et moyens, pistacchio, et leurs versions pastel. */
+const COULEURS_EQUIPE = ['#5B3718','#D6D3BE','#9B815D','#F2E9DB','#BA965D','#A7A37C','#E6D3B3'];
+/* Anciennes couleurs (bleu, terracotta…) : déjà enregistrées dans les fiches.
+   On ne réécrit rien en base, on les traduit seulement à l'affichage, chacune
+   vers la teinte de même rang pour que deux personnes restent distinctes. */
+const COULEURS_EQUIPE_AVANT = ['#7FA6A0','#C4907A','#9AA87F','#8FB4CE','#0F2027','#C9A227'];
+
+/* Fond et encre d'un avatar. Une couleur inconnue reçoit une teinte de la
+   charte tirée de l'identifiant (toujours la même pour la même personne). */
+function teinteAvatar(e) {
+  const c = String((e && e.couleur) || '').toUpperCase();
+  let fond;
+  if (COULEURS_EQUIPE.indexOf(c) >= 0) fond = c;
+  else if (COULEURS_EQUIPE_AVANT.indexOf(c) >= 0) fond = COULEURS_EQUIPE[COULEURS_EQUIPE_AVANT.indexOf(c)];
+  else {
+    const cle = String((e && (e.id || e.prenom)) || c);
+    let h = 0;
+    for (let i = 0; i < cle.length; i++) h = (h * 31 + cle.charCodeAt(i)) >>> 0;
+    fond = COULEURS_EQUIPE[h % COULEURS_EQUIPE.length];
+  }
+  /* Pastel et marrons moyens : encre presque noire ; foncé : encre crème
+     (contraste ≥ 4,5:1 pour des initiales en 14 px). */
+  const v = [1, 3, 5].map(i => parseInt(fond.substr(i, 2), 16) / 255)
+    .map(x => x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
+  const lum = .2126 * v[0] + .7152 * v[1] + .0722 * v[2];
+  return { fond:fond, encre: lum > .18 ? '#2A170A' : '#FBF6EE' };
+}
+
+/* Teinte pour une nouvelle personne : la première que personne n'a encore. */
+function couleurLibre(liste) {
+  const prises = liste.map(x => teinteAvatar(x).fond);
+  return COULEURS_EQUIPE.filter(c => prises.indexOf(c) < 0)[0] ||
+         COULEURS_EQUIPE[liste.length % COULEURS_EQUIPE.length];
+}
+
+/* Pose les couleurs de la charte sur un avatar déjà dans la page. */
+function peindreAvatar(el, e) {
+  if (!el) return;
+  const t = teinteAvatar(e);
+  el.style.background = t.fond;
+  el.style.color = t.encre;
+  el.classList.add('am');
+}
 
 function ecranAmorcage() {
   if (document.getElementById('amorcage')) return;
@@ -5995,10 +6041,10 @@ function modifierPeriode(per) {
      /* Le manager gère l'équipe ici : ajouter, corriger, changer un code,
         retirer. L'écran n'affichait que des statistiques. */
      const gere = !!(STATE.user && STATE.user.role === 'manager');
-     if (gere) $('#vue-actions').innerHTML = '<button class="btn menthe sm" id="eq-ajout">+ Ajouter</button>';
+     if (gere) $('#vue-actions').innerHTML = '<button class="btn amorino sm" id="eq-ajout">+ Ajouter</button>';
 
      $('#page').innerHTML =
-       '<div class="stack">' + EQUIPE.map(e => {
+       '<div class="stack equipe-am">' + EQUIPE.map(e => {
          const p = parPersonne[e.id];
          const h = Math.floor(p.min / 60) + ' h ' + String(p.min % 60).padStart(2, '0');
          const enCours = p.sessions.filter(s => !s.fin && s.jour === today())[0];
@@ -6138,7 +6184,7 @@ function modifierPeriode(per) {
        '<div class="grid g2" style="margin-top:12px">' +
        champCode('eq-pin', neuf ? 'Code à 4 chiffres' : 'Nouveau code') + champCode('eq-pin2', 'Retaper le code') + '</div>' +
        '<div class="actions"><button class="btn clair" data-fermer>Annuler</button>' +
-       '<button class="btn menthe" id="eq-ok">Enregistrer</button></div>' +
+       '<button class="btn amorino" id="eq-ok">Enregistrer</button></div>' +
        (neuf || moi ? '' : '<button class="btn fantome bloc" id="eq-retirer" style="margin-top:8px">Retirer de l’équipe</button>'));
 
      $('#eq-ok').onclick = async () => {
@@ -6174,7 +6220,7 @@ function modifierPeriode(per) {
                 l'iPad où Nina était connectée se rouvrait sous le nom de Paul,
                 manager, sans code ; Paul héritait aussi de ses actions. */
              const id = idNouveau;
-             fiche = { id:id, prenom:prenom, role:role, couleur:COULEURS_EQUIPE[liste.length % COULEURS_EQUIPE.length],
+             fiche = { id:id, prenom:prenom, role:role, couleur:couleurLibre(liste),
                        initiales:prenom.slice(0, 2).toUpperCase() };
            } else {
              const ancienne = liste.filter(x => x.id === cible)[0];

@@ -108,3 +108,16 @@ option,optgroup{background:#241a1c;color:var(--chocolat)}
 .tache.on .box,.duo .ok.on,.btn.ambre,.tligne.valide .tl-etat{color:#1c1416}
 .alerte.warn::before,.alerte.ok::before,.alerte.info::before{color:#1c1416}
 #page .tache.on .box,#page .tache.liee.on .box,.duo.compact .btn.ok.on{color:#1c1416}
+
+/* --- Charte Amorino (Brand Book + guidelines réseaux, nov. 2026) -----------
+   Écran Équipe et avatars : marron foncé 1545C, marron moyen 7504C, marron
+   465C, pistacchio 5845C, beige 9224C et leurs versions pastel. */
+:root{--am-fonce:#5B3718;--am-moyen:#9B815D;--am-marron:#BA965D;--am-pistacchio:#A7A37C;--am-beige:#F2E9DB;--am-encre:#2A170A}
+/* Avatars : plus de voile brun (il salissait les pastels), un fin filet beige
+   pour que les teintes foncées se détachent du verre. */
+.am{--voile-avatar:0 0 0 1.5px rgba(242,233,219,.32)}
+.btn.amorino{background:var(--am-marron);color:var(--am-encre);border-color:transparent}
+.btn.amorino:active{background:var(--am-beige)}
+.equipe-am .card.menthe{background:rgba(167,163,124,.22);border-color:rgba(167,163,124,.55)}
+.equipe-am .num{color:var(--am-beige)}
+.equipe-am .btn.clair{border-color:rgba(186,150,93,.35)}
