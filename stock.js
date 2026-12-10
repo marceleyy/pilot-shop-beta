@@ -1837,17 +1837,16 @@ V.stock = async function () {
 
 /* -----------------------------------------------------------------------------
    CONSOMMATION, COUVERTURE DU STOCK ET ACHATS (tour de contrôle, manager)
-   Tout se lit sur la fenêtre de dates choisie (barre « Du / au » plus bas).
-   • Consommation : bacs de glace ouverts (traçabilité), en litres, comparés
-     à la fenêtre précédente de même longueur. Barres par jour, semaine
-     (lundi → dimanche) ou mois selon la longueur de la fenêtre.
+   • Consommation : bacs de glace ouverts (traçabilité), en litres, par
+     semaine (lundi → dimanche) ou par mois ; flèches ‹ › pour remonter.
+     Rien sur la dernière période : on dit à quand date le dernier bac.
    • Couverture du stock (aujourd'hui) : stock de glace de la chambre froide
      divisé par la consommation moyenne des 28 derniers jours d'ouverture.
      Les jours de fermeture (réglages) ne comptent pas dans la moyenne.
    • Achats : livraisons confirmées (chambre froide et sec) au prix d'achat
      du catalogue. Sans frais de port : c'est la marchandise seule.
    -------------------------------------------------------------------------- */
-const CONSO = { fenetreJours: 28, joursMin: 3,
+const CONSO = { semaines: 8, mois: 6, fenetreJours: 28, joursMin: 3,
   moisCourts: ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'] };
 
 function lundiDe(jour) {
@@ -1861,17 +1860,8 @@ function litresGlace(cle, q) {
   return a.famille === 'glace' && num(a.taille) > 0 ? num(q) * num(a.taille) : 0;
 }
 
-/* -----------------------------------------------------------------------------
-   FENÊTRE D'ANALYSE (tour de contrôle, zone « Analyses »)
-   Une seule fenêtre de dates pilote la consommation, les achats, la
-   conformité et les tâches de la semaine (preaudit.js). Raccourcis, flèches
-   ‹ › et dates libres « Du / au ». Gardée le temps de la session, jamais
-   après aujourd'hui. Un changement émet l'événement « pilot:analyse ».
-   -------------------------------------------------------------------------- */
-const ANALYSE = { max: 366,
-  raccourcis: [['7j', '7 jours'], ['30j', '30 jours'], ['mois', 'Ce mois'], ['3mois', '3 mois'], ['12mois', '12 mois']] };
-
-/* Premier jour du mois décalé de k mois ('2026-12-10', -2 → '2026-10-01'). */
+/* Fenêtre de la carte Consommation : 8 semaines ou 6 mois, finissant à la
+   période en cours décalée de « decal » (flèches ‹ ›, 0 = aujourd'hui). */
 function moisPlus(jour, k) {
   const d = new Date(+jour.slice(0, 4), +jour.slice(5, 7) - 1 + k, 1);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
@@ -1879,71 +1869,12 @@ function moisPlus(jour, k) {
 function nbJoursFen(du, au) {
   return Math.round((new Date(au + 'T12:00:00') - new Date(du + 'T12:00:00')) / 864e5) + 1;
 }
-const nbMoisRaccourci = p => p === 'mois' ? 1 : p === '3mois' ? 3 : p === '12mois' ? 12 : 0;
-
-/* Fenêtre d'un raccourci qui finit à « fin » (aujourd'hui par défaut). */
-function fenetreRaccourci(p, fin) {
+function fenetreConso(mode, decal) {
   const j = today();
-  fin = !fin || fin > j ? j : fin;
-  const k = nbMoisRaccourci(p);
-  if (k) {
-    const du = moisPlus(fin, 1 - k), au = addD(moisPlus(du, k), -1);
-    return { p: p, du: du, au: au > j ? j : au, vivant: au >= j };
-  }
-  return { p: p, du: addD(fin, p === '7j' ? -6 : -29), au: fin, vivant: fin === j };
-}
-
-/* « vivant » : raccourci qui finissait aujourd'hui quand il a été choisi ; il
-   suit le changement de jour (appli laissée ouverte la nuit). */
-function analyseFenetre() {
-  /* Autre personne connectée sur la tablette : on repart des réglages par défaut. */
-  const qui = STATE.user ? STATE.user.id : null;
-  if (STATE.analyseUser !== qui) { STATE.analyseUser = qui; STATE.analyse = null; STATE.analyseChoisie = false; }
-  const f = STATE.analyse, j = today();
-  if (!f || !f.du || !f.au || f.au > j || (f.vivant && f.p !== 'perso' && f.au < j))
-    STATE.analyse = fenetreRaccourci(f && f.p && f.p !== 'perso' ? f.p : '30j');
-  return STATE.analyse;
-}
-
-function analyseDecaler(sens) {
-  const f = analyseFenetre(), j = today(), k = nbMoisRaccourci(f.p);
   let du, au;
-  if (k) { du = moisPlus(f.du, sens * k); au = addD(moisPlus(du, k), -1); }
-  else { const n = nbJoursFen(f.du, f.au); du = addD(f.du, sens * n); au = addD(f.au, sens * n); }
-  if (au > j) { au = j; if (!k) du = addD(j, 1 - nbJoursFen(f.du, f.au)); }
-  STATE.analyse = { p: f.p, du: du, au: au, vivant: au === j };
-}
-
-function htmlBarreAnalyse() {
-  const f = analyseFenetre(), j = today();
-  return '<div class="analyse-barre" role="group" aria-label="Période analysée">' +
-    '<button type="button" class="tdb-nav" data-an-dec="-1" aria-label="Période précédente">‹</button>' +
-    '<div class="an-racc">' + ANALYSE.raccourcis.map(r =>
-      '<button type="button" class="an-chip" data-an-p="' + r[0] + '" aria-pressed="' + (f.p === r[0]) + '">' + r[1] + '</button>').join('') + '</div>' +
-    '<div class="an-dates">' +
-      '<label><span>Du</span><input type="date" data-an-du value="' + f.du + '" max="' + f.au + '"></label>' +
-      '<label><span>au</span><input type="date" data-an-au value="' + f.au + '" min="' + f.du + '" max="' + j + '"></label></div>' +
-    '<button type="button" class="tdb-nav" data-an-dec="1" aria-label="Période suivante"' + (f.au >= j ? ' disabled' : '') + '>›</button></div>';
-}
-
-function brancherBarreAnalyse(el) {
-  /* analyseChoisie : la conformité ne suit la barre qu'une fois qu'on y touche
-     (7 jours par défaut, lecture plus courte). */
-  const changer = () => { STATE.analyseChoisie = true; document.dispatchEvent(new CustomEvent('pilot:analyse')); };
-  el.querySelectorAll('[data-an-dec]').forEach(b => b.onclick = () => { analyseDecaler(+b.dataset.anDec); changer(); });
-  el.querySelectorAll('[data-an-p]').forEach(b => b.onclick = () => { STATE.analyse = fenetreRaccourci(b.dataset.anP); changer(); });
-  const du = el.querySelector('[data-an-du]'), au = el.querySelector('[data-an-au]');
-  const libre = () => {
-    const j = today();
-    let a = au.value && au.value <= j ? au.value : j;
-    let d = du.value || addD(a, -29);
-    if (d > a) { const x = d; d = a; a = x > j ? j : x; }
-    if (nbJoursFen(d, a) > ANALYSE.max) d = addD(a, 1 - ANALYSE.max);
-    STATE.analyse = { p: 'perso', du: d, au: a, vivant: false };
-    changer();
-  };
-  if (du) du.onchange = libre;
-  if (au) au.onchange = libre;
+  if (mode === 'mois') { du = moisPlus(j, decal - (CONSO.mois - 1)); au = addD(moisPlus(j, decal + 1), -1); }
+  else { const lu = addD(lundiDe(j), 7 * decal); du = addD(lu, -7 * (CONSO.semaines - 1)); au = addD(lu, 6); }
+  return { du: du, au: au > j ? j : au };
 }
 
 /* Recul minimal des données lues : six mois, pour la couverture du stock
@@ -1952,11 +1883,8 @@ const CONSO_RECUL = 183;
 
 async function donneesConso(fen) {
   const j = today();
-  fen = fen || analyseFenetre();
-  const n = nbJoursFen(fen.du, fen.au);
-  /* Fenêtre précédente de même longueur : pour la comparaison. */
-  const avantDu = addD(fen.du, -n);
-  const depuis = [avantDu, addD(j, -CONSO_RECUL)].sort()[0];
+  /* Un mois de plus avant la fenêtre : achats du mois précédent. */
+  const depuis = [moisPlus(fen.du, -1), addD(j, -CONSO_RECUL)].sort()[0];
   await chargerPrixAchat().catch(() => {});
   const [mouv, s, secMv] = await Promise.all([
     tousMouvements(depuis), stockReel(), DB.get(CLE_SEC_MV, []).catch(() => [])]);
@@ -2024,20 +1952,15 @@ function cumulConso(d, du, au) {
   return r;
 }
 
-/* Barres de la fenêtre : par jour (≤ 14 j), par semaine (≤ 14 sem.), sinon par mois.
-   Une barre coupée par la fenêtre ne compte que ses jours dans la fenêtre. */
-function serieConso(d) {
-  const f = d.fen, n = nbJoursFen(f.du, f.au), j = today();
-  const pas = n <= 14 ? 'jour' : n <= 98 ? 'semaine' : 'mois';
+/* Barres de la fenêtre, par semaine ou par mois. */
+function serieConso(d, pas) {
+  const f = d.fen, j = today();
   const somme = (a, b) => { let v = 0; for (let x = a < f.du ? f.du : a; x <= b && x <= f.au; x = addD(x, 1)) v += d.parJour[x] || 0; return v; };
   const out = [];
-  if (pas === 'jour') {
-    for (let x = f.du; x <= f.au; x = addD(x, 1))
-      out.push({ l: JOURS_COURTS[jourISO(x) - 1] + ' ' + (+x.slice(8)), titre: fmtD(x), v: somme(x, x), encours: x === j });
-  } else if (pas === 'semaine') {
+  if (pas === 'semaine') {
     for (let lu = lundiDe(f.du); lu <= f.au; lu = addD(lu, 7)) {
       const di = addD(lu, 6);
-      out.push({ l: fmtDC(lu < f.du ? f.du : lu), titre: 'Semaine du ' + fmtDC(lu) + (lu < f.du || di > f.au ? ' (partielle)' : ''),
+      out.push({ l: fmtDC(lu), titre: 'Semaine du ' + fmtDC(lu),
                  v: somme(lu, di), encours: lu <= j && j <= di });
     }
   } else {
@@ -2047,12 +1970,11 @@ function serieConso(d) {
                  encours: monthKey(m) === monthKey(j) });
     }
   }
-  return { pas: pas, serie: out };
+  return out;
 }
-const JOURS_COURTS = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
 
 /* Barres en HTML pur : la barre en cours est hachurée, elle n'est pas finie.
-   Plus de 14 barres : une étiquette sur deux, pour rester lisible sur téléphone. */
+   (Plus de 14 barres : une étiquette sur deux.) */
 function barresConso(serie) {
   const max = Math.max(1, ...serie.map(x => x.v));
   const dense = serie.length > 14;
@@ -2075,27 +1997,22 @@ function texteCouverture(jours) {
   return n + ' ' + accord(n, 'jour');
 }
 
-/* Écart relatif à la fenêtre précédente, en texte. */
-function texteEvolution(v, avant) {
-  if (!(avant > 0)) return v > 0 ? 'Rien sur la période précédente' : '';
-  const p = Math.round((v - avant) / avant * 100);
-  return (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p) + ' % vs période précédente';
-}
-
-function htmlCarteConso(d) {
-  const f = d.fen, n = nbJoursFen(f.du, f.au);
-  const ici = cumulConso(d, f.du, f.au);
-  const avant = cumulConso(d, addD(f.du, -n), addD(f.du, -1));
-  const s = serieConso(d);
-
-  /* Rien dans la fenêtre : on dit quand date le dernier bac ouvert, au lieu
-     d'un « 0,0 L » qui contredisait les barres des mois précédents. */
-  let consoD = texteEvolution(ici.litres, avant.litres);
-  if (!(ici.litres > 0)) {
-    const der = Object.keys(d.parJour).filter(x => x < f.du && d.parJour[x] > 0).sort().pop();
-    consoD = der ? 'Aucun bac ouvert · dernier le ' + fmtDC(der) + ' (' + nL(d.parJour[der]) + ')' : 'Aucun bac ouvert sur la période';
+function htmlCarteConso(d, mode, decal) {
+  const serie = serieConso(d, mode);
+  /* Période en cours : on montre la dernière finie. Remonté dans le temps :
+     la dernière barre affichée, comparée à celle d'avant. */
+  const der = serie[serie.length - 1], avd = serie[serie.length - 2];
+  const montre = decal ? der : avd;
+  const lib = decal ? (mode === 'mois' ? montre.titre.charAt(0).toUpperCase() + montre.titre.slice(1) : montre.titre)
+                    : (mode === 'mois' ? 'Mois dernier' : 'Semaine dernière');
+  let consoD = decal ? 'Avant : ' + nL(avd.v) : 'En cours : ' + nL(der.v);
+  /* Rien sur la barre montrée : la date du dernier bac ouvert, au lieu d'un
+     « 0,0 L » qui contredisait les barres des mois précédents. */
+  if (!(montre.v > 0)) {
+    const fin = decal ? d.fen.au : addD(mode === 'mois' ? moisPlus(today(), 0) : lundiDe(today()), -1);
+    const x = Object.keys(d.parJour).filter(k => k <= fin && d.parJour[k] > 0).sort().pop();
+    if (x) consoD += ' · dernier bac le ' + fmtDC(x);
   }
-  const moy = ici.ouverts ? ici.litres / ici.ouverts : 0;
 
   let couv = '—', couvCls = '', couvD;
   if (!d.inventaire) couvD = 'Inventaire de la chambre froide à faire';
@@ -2109,72 +2026,81 @@ function htmlCarteConso(d) {
       (d.depuisCouv && d.depuisCouv < addD(today(), -CONSO.fenetreJours) ? ' (moyenne depuis le ' + fmtDC(d.depuisCouv) + ')' : '');
   }
 
-  const achatsD = (ici.livraisons ? ici.livraisons + ' ' + accord(ici.livraisons, 'livraison') : 'Aucune livraison') +
-    (ici.sansPrix ? ' · ' + ici.sansPrix + ' ' + accord(ici.sansPrix, 'ligne') + ' sans prix' : '') +
-    (avant.eur > 0 ? ' · avant : ' + eur(avant.eur) : '');
+  /* Achats du mois du dernier jour affiché, et du mois d'avant. */
+  const m0 = moisPlus(d.fen.au, 0), m1 = moisPlus(m0, -1);
+  const a = cumulConso(d, m0, d.fen.au), ap = cumulConso(d, m1, addD(m0, -1));
+  const nomM = k => MOIS[+k.slice(5, 7) - 1];
+  const achatsD = (a.livraisons ? a.livraisons + ' ' + accord(a.livraisons, 'livraison') : 'Aucune livraison') +
+    (a.sansPrix ? ' · ' + a.sansPrix + ' ' + accord(a.sansPrix, 'ligne') + ' sans prix' : '') +
+    (ap.eur > 0 ? ' · ' + nomM(m1) + ' : ' + eur(ap.eur) : '');
 
-  const titre = 'Du ' + fmtD(f.du) + ' au ' + fmtD(f.au) + ' · ' + n + ' ' + accord(n, 'jour');
-  return carte('<div class="ch"><h2>Consommation et achats</h2><div class="cs">' + esc(titre) + '</div></div>' +
-    '<div class="grid g4 conso-kpi">' +
-      kpi('Glace consommée', nL(ici.litres), '', consoD) +
-      kpi('Par jour d’ouverture', ici.ouverts ? nL(moy) : '—', '',
-        ici.ouverts ? ici.ouverts + ' ' + accord(ici.ouverts, 'jour') + ' d’ouverture' : 'Boutique fermée sur la période') +
-      kpi('Achats HT', eur(ici.eur), '', achatsD) +
-      kpi('Couverture du stock', couv, couvCls, 'Aujourd’hui · ' + couvD) +
+  return carte('<div class="ch" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+      '<h2 style="flex:1;min-width:0">Consommation de glace</h2>' +
+      '<div style="display:flex;gap:6px;align-items:center">' +
+      '<button type="button" class="tdb-nav" data-consodec="-1" aria-label="' + (mode === 'mois' ? 'Mois' : 'Semaines') + ' précédent' + (mode === 'mois' ? 's' : 'es') + '">‹</button>' +
+      [['semaine', 'Semaine'], ['mois', 'Mois']].map(x =>
+        '<button class="btn ' + (x[0] === mode ? '' : 'fantome ') + 'sm" data-consomode="' + x[0] + '"' +
+        (x[0] === mode ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + x[1] + '</button>').join('') +
+      '<button type="button" class="tdb-nav" data-consodec="1" aria-label="Plus récent"' + (decal ? '' : ' disabled') + '>›</button>' +
+      '</div></div>' +
+    (decal ? '<div class="cs">Du ' + fmtD(d.fen.du) + ' au ' + fmtD(d.fen.au) + '</div>' : '') +
+    '<div class="grid g3" style="margin-top:8px">' +
+      kpi(lib, nL(montre.v), '', consoD) +
+      kpi('Couverture du stock', couv, couvCls, couvD) +
+      kpi('Achats ' + (/^[aeiou]/.test(nomM(m0)) ? 'd’' : 'de ') + nomM(m0), eur(a.eur) + ' HT', '', achatsD) +
     '</div>' +
-    barresConso(s.serie) +
-    '<div class="mini" style="margin-top:8px">Barres par ' + s.pas + '. Bacs de glace ouverts (traçabilité). Achats : livraisons confirmées au prix du catalogue, hors frais de port.</div>',
+    barresConso(serie) +
+    '<div class="mini" style="margin-top:8px">Bacs de glace ouverts (traçabilité). Achats : livraisons confirmées au prix du catalogue, hors frais de port.</div>',
     'plat');
 }
 
-/* Dessine ou redessine la barre de dates et la carte, sous le tableau de
-   bord. Un changement de dates relit les données seulement si la fenêtre
-   (et sa précédente) sort de ce qui est déjà chargé. */
+/* Dessine ou redessine la carte sous le tableau de bord. Semaine / Mois et
+   le décalage ‹ › sont gardés le temps de la session. Les données ne sont
+   relues que si la fenêtre sort de ce qui est déjà chargé. */
 async function carteConsommation(page) {
+  const mode = () => STATE.consoMode === 'mois' ? 'mois' : 'semaine';
+  const decal = () => Math.min(0, STATE.consoDecal || 0);
   let d;
-  try { d = await donneesConso(); } catch (e) { console.warn('Consommation indisponible', e); return; }
+  try { d = await donneesConso(fenetreConso(mode(), decal())); } catch (e) { console.warn('Consommation indisponible', e); return; }
   if (STATE.view !== 'controle' || page !== $('#page')) return;
   const vieille = $('#conso-stock'); if (vieille) vieille.remove();
   const bc = document.createElement('div');
   bc.id = 'conso-stock';
-  bc.className = 'analyse';
-  const dessiner = () => {
-    bc.innerHTML = htmlBarreAnalyse() + htmlCarteConso(d);
-    brancherBarreAnalyse(bc);
-  };
+  bc.style.marginTop = '14px';
   let jeton = 0;
-  bc._redessiner = async () => {
-    const f = analyseFenetre(), n = nbJoursFen(f.du, f.au), mien = ++jeton;
-    if (addD(f.du, -n) < d.depuis) {
+  const dessiner = () => {
+    bc.innerHTML = htmlCarteConso(d, mode(), decal());
+    bc.querySelectorAll('[data-consomode]').forEach(b => b.onclick = () => {
+      STATE.consoMode = b.dataset.consomode; STATE.consoDecal = 0; aller();
+    });
+    bc.querySelectorAll('[data-consodec]').forEach(b => b.onclick = () => {
+      STATE.consoDecal = Math.min(0, decal() + +b.dataset.consodec); aller();
+    });
+  };
+  const aller = async () => {
+    const f = fenetreConso(mode(), decal()), mien = ++jeton;
+    if (moisPlus(f.du, -1) < d.depuis) {
       bc.classList.add('charge');
       try { const x = await donneesConso(f); if (mien !== jeton) return; d = x; }
       catch (e) {
         if (mien !== jeton) return;
-        /* Données plus anciennes illisibles (hors ligne) : on garde la fenêtre
-           d'avant plutôt que d'afficher des zéros trompeurs. */
+        /* Données plus anciennes illisibles (hors ligne) : on reste où on était. */
         console.warn('Consommation indisponible', e);
-        STATE.analyse = Object.assign({}, d.fen);
-        bc.classList.remove('charge');
+        STATE.consoDecal = d.decal; STATE.consoMode = d.mode;
         if (typeof toast === 'function') toast(navigator.onLine === false
           ? 'Ces dates ne sont pas disponibles hors connexion' : 'Impossible de lire ces dates');
-        /* La conformité a déjà suivi la fenêtre refusée : tout le monde revient. */
-        document.dispatchEvent(new CustomEvent('pilot:analyse'));
-        return;
       }
     }
     bc.classList.remove('charge');
-    d.fen = Object.assign({}, STATE.analyse);
+    d.fen = fenetreConso(mode(), decal()); d.mode = mode(); d.decal = decal();
     dessiner();
   };
+  d.mode = mode(); d.decal = decal();
   dessiner();
   /* Juste sous le tableau de bord s'il est là (il range sous-seuil et météo chez lui). */
   const apres = [$('#tdb'), $('#sous-seuil'), $('#rc-attente'), $('#ctl-meteo')].filter(x => x && x.parentNode === page)[0];
   page.insertBefore(bc, apres ? apres.nextSibling : (page.firstChild ? page.firstChild.nextSibling : null));
 }
-document.addEventListener('pilot:analyse', () => {
-  const bc = $('#conso-stock');
-  if (bc && bc._redessiner && STATE.view === 'controle') bc._redessiner();
-});
 
 /* -----------------------------------------------------------------------------
    ALERTES DE STOCK SUR LA TOUR DE CONTRÔLE

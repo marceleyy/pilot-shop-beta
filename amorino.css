@@ -138,46 +138,20 @@ body::before{display:none!important}
 #tdb-tuiles .alerte .go{margin:0;align-self:stretch}
 #tdb-tuiles .alerte .go .btn,#tdb-tuiles .alerte > .btn{width:100%;margin:0;align-self:stretch}
 
-/* Zone « Analyses » : une barre de dates pour consommation, achats,
-   conformité et tâches de la semaine (stock.js, preaudit.js). */
-.analyse{margin-top:14px}
-.analyse-barre{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;margin-bottom:10px;
-  background:var(--porcelaine);border:1px solid var(--filet);border-radius:16px}
-.an-racc{display:flex;gap:4px;flex-wrap:wrap}
-.an-chip{min-height:32px;padding:0 12px;border:1px solid var(--filet-fort);border-radius:999px;background:transparent;
-  color:var(--cacao);font:600 13px/1 var(--sans);cursor:pointer}
-.an-chip[aria-pressed="true"]{background:var(--chocolat-2);border-color:var(--chocolat-2);color:var(--creme)}
-.an-chip:focus-visible,.an-dates input:focus-visible,.analyse-barre .tdb-nav:focus-visible{outline:2px solid var(--cacao);outline-offset:2px}
-.an-dates{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
-.an-dates label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--noisette)}
-.an-dates input{min-height:32px;padding:0 8px;border:1px solid var(--filet-fort);border-radius:10px;background:#fff;
-  color:var(--chocolat);font:500 13px var(--sans)}
-.analyse-barre .tdb-nav:disabled{opacity:.35;cursor:default}
-.analyse.charge > :not(.analyse-barre),#ctl-conformite.charge{opacity:.55;transition:opacity .2s}
-.conso-kpi .kpi .d{line-height:1.35}
+/* Carte Consommation (stock.js) : barres et état de chargement des flèches ‹ ›. */
+#conso-stock .tdb-nav:disabled{opacity:.35;cursor:default}
+#conso-stock.charge{opacity:.55;transition:opacity .2s}
 .conso-barres{display:flex;align-items:stretch;gap:6px;height:140px;margin-top:14px}
 .conso-barres .cb{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}
 .conso-barres .cb-v,.conso-barres .cb-l{min-height:13px;font-size:11px;white-space:nowrap;color:var(--noisette)}
 .conso-barres .cb-z{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center}
 .conso-barres .cb-b{width:100%;max-width:36px;border-radius:6px 6px 2px 2px;background:var(--pistache)}
 .conso-barres .cb-b.encours{background:repeating-linear-gradient(135deg,var(--pistache-l) 0 5px,#fff 5px 9px);border:1.5px solid var(--pistache)}
-.tdb-per-lien{margin-top:10px}
-.analyse .card > .ch{flex-wrap:wrap;align-items:baseline;gap:2px 12px}
-.analyse .card > .ch h2{flex:1 1 auto;min-width:auto;white-space:nowrap}
-@media (max-width:560px){
-  .analyse-barre{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:8px}
-  .an-racc{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-  .an-chip{flex:0 0 auto}
-  .analyse-barre > .tdb-nav[data-an-dec="1"]{grid-column:3;grid-row:1}
-  .an-dates{grid-column:1/-1;grid-row:2}
-}
-@media (max-width:560px){.conso-barres.serre .cb:nth-last-child(even) .cb-l,.conso-barres.serre .cb:nth-last-child(even) .cb-v{visibility:hidden}
-  .an-dates{margin-left:0;width:100%}.an-dates label{flex:1}.an-dates input{flex:1;min-width:0}}
+@media (max-width:560px){.conso-barres.serre .cb:nth-last-child(even) .cb-l,.conso-barres.serre .cb:nth-last-child(even) .cb-v{visibility:hidden}}
 
 /* --- L'impression reste sur fond blanc ------------------------------------- */
 @media print{
   html,body{background:#fff!important;color:#000}
   #topbar,#login::before{background:#fff!important}
   #topbar::before{display:none}
-  .analyse-barre,.tdb-per-lien{display:none!important}
 }
