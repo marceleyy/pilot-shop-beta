@@ -797,7 +797,9 @@ async function htmlConformite() {
      sont pas encore dus, ils faisaient passer la carte à l'orange chaque matin.
      31 jours au plus, comme le pré-audit. */
   const parDefaut = { du: addD(j, -CONFORMITE.jours), au: j };
-  let fen = STATE.analyseChoisie && typeof analyseFenetre === 'function' ? analyseFenetre() : parDefaut;
+  /* analyseFenetre d'abord : elle remet analyseChoisie à zéro si quelqu'un d'autre s'est connecté. */
+  const choisie = typeof analyseFenetre === 'function' ? analyseFenetre() : null;
+  let fen = STATE.analyseChoisie && choisie ? choisie : parDefaut;
   /* Fenêtre d'aujourd'hui seul : rien n'est encore dû, on montre les 7 jours d'avant. */
   if (fen.du >= j) fen = parDefaut;
   const fin = fen.au < j ? fen.au : addD(j, -1);

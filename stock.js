@@ -2244,6 +2244,7 @@ V.controle = async function () {
         const sous = articlesSousSeuil(seuils, articles, att ? att.lignes : (sec && sec.lignes) || {});
         if (STATE.view !== 'controle' || page !== $('#page')) return;
         const vieille = $('#sous-seuil'); if (vieille) vieille.remove();
+        const vide = $('#tdb-tuiles'); if (vide && !vide.children.length) vide.remove();
         if (sous.length) {
           const bm = document.createElement('div');
           bm.id = 'sous-seuil';
@@ -2257,7 +2258,14 @@ V.controle = async function () {
             '<p>Au minimum ou en dessous : ' + liste + '</p></div><button class="btn menthe sm" data-voirseuil>Voir</button></div>';
           /* Tableau de bord déjà rangé : directement dans ses tuiles. */
           let tuiles = $('#tdb-tuiles');
-          if (!tuiles && $('#tdb-jour')) { tuiles = document.createElement('div'); tuiles.id = 'tdb-tuiles'; $('#tdb-jour').appendChild(tuiles); }
+          const jour = $('#tdb-jour');
+          if (!tuiles && jour) {
+            /* Même rangement que tdbRanger : la grille reprend les alertes du jour. */
+            tuiles = document.createElement('div'); tuiles.id = 'tdb-tuiles';
+            const al = [...jour.children].filter(x => x.id === 'ctl-alertes')[0];
+            jour.insertBefore(tuiles, al || null);
+            if (al) tuiles.appendChild(al);
+          }
           if (tuiles) tuiles.insertBefore(bm, [...tuiles.children].filter(x => x.id === 'ctl-alertes')[0] || null);
           /* Sous la valeur du stock, sinon sous les réceptions à confirmer. */
           else {
