@@ -92,8 +92,8 @@ const PWA = {
   description:   'Registres et pilotage du point de vente',
   display:       'standalone',
   orientation:   'any',              // l'iPad tourne pendant le rush
-  themeColor:    '#0F2027',
-  backgroundColor: '#F2F6F7',
+  themeColor:    '#F2E9DB',
+  backgroundColor: '#F2E9DB',
   startUrl:      '/',
   scope:         '/',
   serviceWorker: '/sw.js',

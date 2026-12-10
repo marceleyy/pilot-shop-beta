@@ -1,0 +1,97 @@
+/* =============================================================================
+   PILOT-SHOP — amorino.css
+   Thème clair de la charte Amorino (Brand Book et guidelines réseaux, nov. 2026)
+   pour TOUTE l'application. Remplace fume.css : chargée après premium.css, elle
+   redéfinit les jetons de couleur et pose la signature de la marque, les bandes
+   verticales blanches sur pistacchio (auvent de la boutique), en haut des
+   écrans. Aucun changement de structure, aucune donnée touchée.
+
+   Charte : marron foncé 1545C #5B3718 · marron moyen 7504C #9B815D ·
+   marron 465C #BA965D · pistacchio 5845C #A7A37C · beige 9224C #F2E9DB.
+   ========================================================================== */
+
+:root:root{
+  color-scheme:light;
+  /* Toile : le beige 9224C, des cartes papier un ton plus clair */
+  --creme:#F2E9DB; --creme-2:#EBEAE1; --creme-3:#E6D3B3;
+  --porcelaine:#FBF7F0;
+  --filet:#E6D9C2; --filet-fort:#D6C3A0; --contour:#8C7A5E;
+  /* Encres : marron foncé 1545C, assombri pour le corps de texte */
+  --chocolat:#2A170A; --chocolat-2:#3A2311; --cacao:#5B3718; --noisette:#6E5638;
+  /* Statuts : pistacchio pour « fait », marrons pour « à surveiller ».
+     Le rouge (framboise) reste : une alerte HACCP doit sauter aux yeux. */
+  --pistache:#666340; --pistache-d:#545133; --pistache-l:#E2E1C8; --pistache-c:#BDB994;
+  --caramel:#8C6B3E;  --caramel-d:#6E5230;  --caramel-l:#F3E6CF;  --caramel-c:#DCC49A;
+  --myrtille:#5B3718; --myrtille-l:#EFEBE4; --myrtille-c:#D8CFC0;
+  --or:#BA965D; --or-d:#7A5A2A; --or-l:#EBDCC0;
+  --menthe:#A7A37C;
+  --halo:0 0 0 4px rgba(167,163,124,.45);
+  --ombre:0 1px 0 rgba(91,55,24,.05),0 10px 24px -18px rgba(91,55,24,.45);
+  --ombre-lev:0 2px 6px rgba(91,55,24,.10),0 26px 50px -22px rgba(91,55,24,.50);
+  /* La signature : un pan blanc, un pan pistacchio */
+  --am-pistacchio:#A7A37C; --am-blanc:#FBF7F0;
+  --am-bandes:repeating-linear-gradient(90deg,var(--am-blanc) 0 26px,var(--am-pistacchio) 26px 52px);
+}
+
+html,body,body:not(#x){background:var(--creme);color:var(--chocolat)}
+body::before{display:none!important}
+
+/* --- Bandes : haut de la barre, haut de la connexion -------------------------
+   Barre du haut : un liseré de 6 px, assez pour reconnaître la marque sans
+   voler de place au titre. Connexion : l'auvent entier, comme le Brand Book. */
+#topbar{background:rgba(242,233,219,.94);border-bottom:1px solid var(--filet)}
+#topbar::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--am-bandes);pointer-events:none}
+#login::before{
+  background:
+    linear-gradient(var(--am-pistacchio),var(--am-pistacchio)) 0 calc(var(--safe-t) + 40px)/100% 8px no-repeat,
+    var(--am-bandes) 0 0/100% calc(var(--safe-t) + 40px) no-repeat;
+}
+#login{background:var(--creme)}
+/* Filet sous la marque : pistacchio au lieu de l'or */
+#login .lg h1::after,#rattach .lg h1::after,#amorcage .lg h1::after{
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 10'%3E%3Cpath d='M0 5h34M50 5h34' stroke='%23A7A37C' stroke-width='1.2'/%3E%3Cpath d='M42 1l4 4-4 4-4-4z' fill='%239B815D'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+#login .lg::before,#rattach .lg::before,#amorcage .lg::before{
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg fill='%23F2E9DB'%3E%3Ccircle cx='20' cy='12.5' r='7.5'/%3E%3Ccircle cx='12.8' cy='17.2' r='5.6'/%3E%3Ccircle cx='27.2' cy='17.2' r='5.6'/%3E%3Crect x='8.6' y='16.6' width='22.8' height='5.6' rx='2.8'/%3E%3C/g%3E%3Cpath d='M10.2 22.6h19.6L20 38.4z' fill='%23BA965D'/%3E%3Cpath d='M15.2 26.6h9.6M17.4 30.6h5.2' stroke='%235B3718' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") center 52%/36px 36px no-repeat,
+    linear-gradient(155deg,#6B4524,#5B3718 70%);
+}
+
+/* --- Barre d'onglets : papier, repère pistacchio ---------------------------- */
+#tabbar{background:var(--porcelaine);border-top:1px solid var(--filet)}
+#tabbar button.on svg.ic{background:var(--pistache-l)}
+#tabbar button.on::before{background:var(--am-pistacchio);height:4px}
+
+/* --- Titres : marron foncé de la marque ------------------------------------ */
+#topbar h1,.card h2,.sheet h2,#sheet h2{color:#5B3718}
+
+/* --- Boutons ----------------------------------------------------------------
+   Action principale en pistacchio plein, encre presque noire (6,8:1). */
+.btn.menthe,.btn.amorino{background:var(--am-pistacchio);color:#2A170A;border-color:transparent}
+.btn.menthe:active,.btn.amorino:active{background:#959169}
+.btn.clair{background:var(--porcelaine);border-color:var(--filet-fort);color:var(--chocolat)}
+
+/* --- Cartes de statut : teintes de la charte ------------------------------- */
+.card{background:var(--porcelaine);border-color:var(--filet)}
+.card.menthe,.tache.on{background:var(--pistache-l);border-color:var(--pistache-c)}
+.card.ambre{background:var(--caramel-l);border-color:var(--caramel-c)}
+.card.ciel{background:var(--myrtille-l);border-color:var(--myrtille-c)}
+.card.nuit{background:#5B3718;color:#F2E9DB}
+
+/* --- Avatars : filet marron discret (pas de voile, les pastels restent) ---- */
+.am{--voile-avatar:0 0 0 1.5px rgba(91,55,24,.38)}
+
+/* --- Écran Équipe ------------------------------------------------------------ */
+.equipe-am .card.menthe{background:var(--pistache-l);border-color:var(--pistache-c)}
+.equipe-am .num{color:#5B3718}
+.equipe-am .btn.clair{border-color:var(--filet-fort)}
+
+/* --- Saisie : halo pistacchio ---------------------------------------------- */
+:focus-visible{outline-color:#6B6845}
+
+/* --- L'impression reste sur fond blanc ------------------------------------- */
+@media print{
+  html,body{background:#fff!important;color:#000}
+  #topbar,#login::before{background:#fff!important}
+  #topbar::before{display:none}
+}
