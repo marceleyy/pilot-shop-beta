@@ -1896,6 +1896,9 @@ function fenetreRaccourci(p, fin) {
 /* « vivant » : raccourci qui finissait aujourd'hui quand il a été choisi ; il
    suit le changement de jour (appli laissée ouverte la nuit). */
 function analyseFenetre() {
+  /* Autre personne connectée sur la tablette : on repart des réglages par défaut. */
+  const qui = STATE.user ? STATE.user.id : null;
+  if (STATE.analyseUser !== qui) { STATE.analyseUser = qui; STATE.analyse = null; STATE.analyseChoisie = false; }
   const f = STATE.analyse, j = today();
   if (!f || !f.du || !f.au || f.au > j || (f.vivant && f.p !== 'perso' && f.au < j))
     STATE.analyse = fenetreRaccourci(f && f.p && f.p !== 'perso' ? f.p : '30j');
@@ -2001,7 +2004,7 @@ async function donneesConso(fen) {
     if (l) { stockL += l; stockBacs += q; }
   });
 
-  return { fen: { p: fen.p, du: fen.du, au: fen.au }, depuis: depuis, parJour: parJour, achatsJour: achatsJour,
+  return { fen: Object.assign({}, fen), depuis: depuis, parJour: parJour, achatsJour: achatsJour,
            parJourMoy: parJourMoy, ouverts: ouverts, depuisCouv: depuisCouv,
            stockL: stockL, stockBacs: stockBacs, inventaire: !!s.inventaire };
 }
@@ -2151,7 +2154,12 @@ async function carteConsommation(page) {
            d'avant plutôt que d'afficher des zéros trompeurs. */
         console.warn('Consommation indisponible', e);
         STATE.analyse = Object.assign({}, d.fen);
-        if (typeof toast === 'function') toast('Ces dates ne sont pas disponibles hors connexion');
+        bc.classList.remove('charge');
+        if (typeof toast === 'function') toast(navigator.onLine === false
+          ? 'Ces dates ne sont pas disponibles hors connexion' : 'Impossible de lire ces dates');
+        /* La conformité a déjà suivi la fenêtre refusée : tout le monde revient. */
+        document.dispatchEvent(new CustomEvent('pilot:analyse'));
+        return;
       }
     }
     bc.classList.remove('charge');
@@ -2248,7 +2256,8 @@ V.controle = async function () {
              nMetro ? nMetro + ' à acheter chez Métro' : ''].filter(Boolean).join(', ') + '</b>' +
             '<p>Au minimum ou en dessous : ' + liste + '</p></div><button class="btn menthe sm" data-voirseuil>Voir</button></div>';
           /* Tableau de bord déjà rangé : directement dans ses tuiles. */
-          const tuiles = $('#tdb-tuiles') || $('#tdb-jour');
+          let tuiles = $('#tdb-tuiles');
+          if (!tuiles && $('#tdb-jour')) { tuiles = document.createElement('div'); tuiles.id = 'tdb-tuiles'; $('#tdb-jour').appendChild(tuiles); }
           if (tuiles) tuiles.insertBefore(bm, [...tuiles.children].filter(x => x.id === 'ctl-alertes')[0] || null);
           /* Sous la valeur du stock, sinon sous les réceptions à confirmer. */
           else {
