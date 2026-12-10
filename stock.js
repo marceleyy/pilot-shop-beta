@@ -1888,14 +1888,17 @@ function fenetreRaccourci(p, fin) {
   const k = nbMoisRaccourci(p);
   if (k) {
     const du = moisPlus(fin, 1 - k), au = addD(moisPlus(du, k), -1);
-    return { p: p, du: du, au: au > j ? j : au };
+    return { p: p, du: du, au: au > j ? j : au, vivant: au >= j };
   }
-  return { p: p, du: addD(fin, p === '7j' ? -6 : -29), au: fin };
+  return { p: p, du: addD(fin, p === '7j' ? -6 : -29), au: fin, vivant: fin === j };
 }
 
+/* « vivant » : raccourci qui finissait aujourd'hui quand il a été choisi ; il
+   suit le changement de jour (appli laissée ouverte la nuit). */
 function analyseFenetre() {
-  const f = STATE.analyse;
-  if (!f || !f.du || !f.au || f.au > today()) STATE.analyse = fenetreRaccourci(f && f.p && f.p !== 'perso' ? f.p : '30j');
+  const f = STATE.analyse, j = today();
+  if (!f || !f.du || !f.au || f.au > j || (f.vivant && f.p !== 'perso' && f.au < j))
+    STATE.analyse = fenetreRaccourci(f && f.p && f.p !== 'perso' ? f.p : '30j');
   return STATE.analyse;
 }
 
@@ -1905,7 +1908,7 @@ function analyseDecaler(sens) {
   if (k) { du = moisPlus(f.du, sens * k); au = addD(moisPlus(du, k), -1); }
   else { const n = nbJoursFen(f.du, f.au); du = addD(f.du, sens * n); au = addD(f.au, sens * n); }
   if (au > j) { au = j; if (!k) du = addD(j, 1 - nbJoursFen(f.du, f.au)); }
-  STATE.analyse = { p: f.p, du: du, au: au };
+  STATE.analyse = { p: f.p, du: du, au: au, vivant: au === j };
 }
 
 function htmlBarreAnalyse() {
@@ -1921,7 +1924,9 @@ function htmlBarreAnalyse() {
 }
 
 function brancherBarreAnalyse(el) {
-  const changer = () => document.dispatchEvent(new CustomEvent('pilot:analyse'));
+  /* analyseChoisie : la conformité ne suit la barre qu'une fois qu'on y touche
+     (7 jours par défaut, lecture plus courte). */
+  const changer = () => { STATE.analyseChoisie = true; document.dispatchEvent(new CustomEvent('pilot:analyse')); };
   el.querySelectorAll('[data-an-dec]').forEach(b => b.onclick = () => { analyseDecaler(+b.dataset.anDec); changer(); });
   el.querySelectorAll('[data-an-p]').forEach(b => b.onclick = () => { STATE.analyse = fenetreRaccourci(b.dataset.anP); changer(); });
   const du = el.querySelector('[data-an-du]'), au = el.querySelector('[data-an-au]');
@@ -1931,7 +1936,7 @@ function brancherBarreAnalyse(el) {
     let d = du.value || addD(a, -29);
     if (d > a) { const x = d; d = a; a = x > j ? j : x; }
     if (nbJoursFen(d, a) > ANALYSE.max) d = addD(a, 1 - ANALYSE.max);
-    STATE.analyse = { p: 'perso', du: d, au: a };
+    STATE.analyse = { p: 'perso', du: d, au: a, vivant: false };
     changer();
   };
   if (du) du.onchange = libre;
@@ -2140,10 +2145,17 @@ async function carteConsommation(page) {
     if (addD(f.du, -n) < d.depuis) {
       bc.classList.add('charge');
       try { const x = await donneesConso(f); if (mien !== jeton) return; d = x; }
-      catch (e) { console.warn('Consommation indisponible', e); }
-      bc.classList.remove('charge');
+      catch (e) {
+        if (mien !== jeton) return;
+        /* Données plus anciennes illisibles (hors ligne) : on garde la fenêtre
+           d'avant plutôt que d'afficher des zéros trompeurs. */
+        console.warn('Consommation indisponible', e);
+        STATE.analyse = Object.assign({}, d.fen);
+        if (typeof toast === 'function') toast('Ces dates ne sont pas disponibles hors connexion');
+      }
     }
-    d.fen = { p: f.p, du: f.du, au: f.au };
+    bc.classList.remove('charge');
+    d.fen = Object.assign({}, STATE.analyse);
     dessiner();
   };
   dessiner();
@@ -2235,11 +2247,16 @@ V.controle = async function () {
             [nCmd ? nCmd + ' ' + accord(nCmd, 'article à commander', 'articles à commander') : '',
              nMetro ? nMetro + ' à acheter chez Métro' : ''].filter(Boolean).join(', ') + '</b>' +
             '<p>Au minimum ou en dessous : ' + liste + '</p></div><button class="btn menthe sm" data-voirseuil>Voir</button></div>';
+          /* Tableau de bord déjà rangé : directement dans ses tuiles. */
+          const tuiles = $('#tdb-tuiles') || $('#tdb-jour');
+          if (tuiles) tuiles.insertBefore(bm, [...tuiles.children].filter(x => x.id === 'ctl-alertes')[0] || null);
           /* Sous la valeur du stock, sinon sous les réceptions à confirmer. */
+          else {
           const apres = $('#valeur-stock') && $('#valeur-stock').parentNode === page ? $('#valeur-stock') : $('#ctl-meteo');
           const ancre = apres && apres.parentNode === page ? apres
             : apresReceptions && apresReceptions.parentNode === page ? apresReceptions : page.firstChild;
           page.insertBefore(bm, ancre ? ancre.nextSibling : null);
+          }
           bm.querySelector('[data-voirseuil]').onclick = () => {
             STATE.stockPartie = sous.some(x => !x.metro) ? 'commander' : 'metro'; rendre('stock'); };
         }

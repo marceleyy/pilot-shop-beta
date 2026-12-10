@@ -796,9 +796,13 @@ async function htmlConformite() {
      Arrêtée à hier au plus tard : le relevé du matin et les tâches du jour ne
      sont pas encore dus, ils faisaient passer la carte à l'orange chaque matin.
      31 jours au plus, comme le pré-audit. */
-  const fen = typeof analyseFenetre === 'function' ? analyseFenetre() : { du: addD(j, -CONFORMITE.jours), au: j };
+  const parDefaut = { du: addD(j, -CONFORMITE.jours), au: j };
+  let fen = STATE.analyseChoisie && typeof analyseFenetre === 'function' ? analyseFenetre() : parDefaut;
+  /* Fenêtre d'aujourd'hui seul : rien n'est encore dû, on montre les 7 jours d'avant. */
+  if (fen.du >= j) fen = parDefaut;
   const fin = fen.au < j ? fen.au : addD(j, -1);
-  const nbJ = Math.max(1, Math.min(31, Math.round((new Date(fin + 'T12:00:00') - new Date(fen.du + 'T12:00:00')) / 864e5) + 1));
+  const total = Math.round((new Date(fin + 'T12:00:00') - new Date(fen.du + 'T12:00:00')) / 864e5) + 1;
+  const nbJ = Math.max(1, Math.min(31, total));
   const C = (await controlesPreAudit(fin, nbJ, true)).controles;
   const ctl = id => C.filter(x => x.id === id)[0] || { c:'n', texte:'' };
   const releves = ctl('releves'), crit = ctl('crit');
@@ -839,7 +843,7 @@ async function htmlConformite() {
 
   return carte(
     '<div class="rang"><div style="flex:1;min-width:0"><h2>Conformité audit</h2>' +
-    '<div class="cs">Registres du ' + fmtDC(addD(fin, 1 - nbJ)) + ' au ' + fmtDC(fin) + ' · ' + nbJ + ' ' + accord(nbJ, 'jour') + '</div></div>' +
+    '<div class="cs">Registres du ' + fmtDC(addD(fin, 1 - nbJ)) + ' au ' + fmtDC(fin) + ' · ' + nbJ + ' ' + accord(nbJ, 'jour') + (total > 31 ? ' (les 31 derniers de la période)' : '') + '</div></div>' +
     pastille(glob, CONFORMITE.libelles[glob]) + '</div>' +
     '<div class="conf-lignes">' + lignes.map(l =>
       '<button type="button" class="conf-l ' + l[1].c + '" data-go="' + l[2] + '">' +
@@ -891,7 +895,7 @@ function dessinerConformite(slot) {
     slot.className = 'grid g2 conf-grille';
     slot.innerHTML = html;
     slot.querySelectorAll('[data-go]').forEach(b => b.onclick = () => rendre(b.dataset.go, false, b.dataset.jour));
-  }).catch(e => { slot.classList.remove('charge'); console.warn('Conformité indisponible', e); })
+  }).catch(e => { if (mien === _confJeton) slot.classList.remove('charge'); console.warn('Conformité indisponible', e); })
     .finally(() => DB.fermerLot(lot));
 }
 document.addEventListener('pilot:analyse', () => {
