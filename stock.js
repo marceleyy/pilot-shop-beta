@@ -1968,13 +1968,12 @@ function serieConso(d, pas) {
   return out;
 }
 
-/* Barres en HTML pur : la barre en cours est hachurée, elle n'est pas finie.
-*/
+/* Barres en HTML pur : la barre en cours est hachurée, elle n'est pas finie. */
 function barresConso(serie) {
   const max = Math.max(1, ...serie.map(x => x.v));
   const resume = serie.map(x => x.titre + ' : ' + nL(x.v) + (x.encours ? ' (en cours)' : '')).join(', ');
   return '<div class="conso-barres" role="img" aria-label="' + esc(resume) + '">' +
-    serie.map((x, i) => {
+    serie.map(x => {
       const h = x.v > 0 ? Math.max(3, Math.round(x.v / max * 100)) : 0;
       return '<div class="cb" title="' + esc(x.titre + ' : ' + nL(x.v)) + '">' +
         '<span class="cb-v">' + (x.v > 0 ? n1(x.v) : '') + '</span>' +
@@ -1989,7 +1988,7 @@ function texteCouverture(jours) {
   return n + ' ' + accord(n, 'jour');
 }
 
-function htmlCarteConso(d, mode, decal) {
+function htmlCarteConso(d, mode, decal, auBout) {
   const serie = serieConso(d, mode);
   /* Période en cours : on montre la dernière finie. Remonté dans le temps :
      la dernière barre affichée, comparée à celle d'avant. */
@@ -2026,12 +2025,12 @@ function htmlCarteConso(d, mode, decal) {
   const coupe = decal && d.fen.au < addD(moisPlus(m0, 1), -1);
   const achatsD = (a.livraisons ? a.livraisons + ' ' + accord(a.livraisons, 'livraison') : 'Aucune livraison') +
     (a.sansPrix ? ' · ' + a.sansPrix + ' ' + accord(a.sansPrix, 'ligne') + ' sans prix' : '') +
-    (ap.eur > 0 ? ' · ' + nomM(m1) + ' : ' + eur(ap.eur) : '') + (coupe ? ' · jusqu’au ' + fmtDC(d.fen.au) : '');
+    (ap.eur > 0 ? ' · ' + nomM(m1) + ' : ' + eur(ap.eur) : '');
 
   return carte('<div class="ch" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
       '<h2 style="flex:1;min-width:0">Consommation de glace</h2>' +
       '<div style="display:flex;gap:6px;align-items:center">' +
-      '<button type="button" class="tdb-nav" data-consodec="-1" aria-label="' + (mode === 'mois' ? 'Mois' : 'Semaines') + ' précédent' + (mode === 'mois' ? 's' : 'es') + '">‹</button>' +
+      '<button type="button" class="tdb-nav" data-consodec="-1" aria-label="' + (mode === 'mois' ? 'Mois' : 'Semaines') + ' précédent' + (mode === 'mois' ? 's' : 'es') + '"' + (auBout ? ' disabled' : '') + '>‹</button>' +
       [['semaine', 'Semaine'], ['mois', 'Mois']].map(x =>
         '<button class="btn ' + (x[0] === mode ? '' : 'fantome ') + 'sm" data-consomode="' + x[0] + '"' +
         (x[0] === mode ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + x[1] + '</button>').join('') +
@@ -2041,7 +2040,7 @@ function htmlCarteConso(d, mode, decal) {
     '<div class="grid g3" style="margin-top:8px">' +
       kpi(lib, nL(montre.v), '', consoD) +
       kpi('Couverture du stock', couv, couvCls, couvD) +
-      kpi('Achats ' + (/^[aeiou]/.test(nomM(m0)) ? 'd’' : 'de ') + nomM(m0), eur(a.eur) + ' HT', '', achatsD) +
+      kpi('Achats ' + (/^[aeiou]/.test(nomM(m0)) ? 'd’' : 'de ') + nomM(m0) + (coupe ? ' (jusqu’au ' + fmtDC(d.fen.au) + ')' : ''), eur(a.eur) + ' HT', '', achatsD) +
     '</div>' +
     barresConso(serie) +
     '<div class="mini" style="margin-top:8px">Bacs de glace ouverts (traçabilité). Achats : livraisons confirmées au prix du catalogue, hors frais de port.</div>',
@@ -2054,15 +2053,13 @@ function htmlCarteConso(d, mode, decal) {
 async function carteConsommation(page) {
   const mode = () => STATE.consoMode === 'mois' ? 'mois' : 'semaine';
   /* Deux ans en arrière au plus : au-delà, la lecture par mois (60 au plus) perdrait les mois récents. */
-  const decal = () => Math.max(mode() === 'mois' ? -24 : -104, Math.min(0, STATE.consoDecal || 0));
+  const limite = () => mode() === 'mois' ? -24 : -104;
+  const decal = () => Math.max(limite(), Math.min(0, STATE.consoDecal || 0));
+  /* Chaque arrivée sur la tour repart d'aujourd'hui : la fenêtre par défaut
+     est celle que le hors ligne garde en cache. */
+  STATE.consoDecal = 0;
   let d;
-  try { d = await donneesConso(fenetreConso(mode(), decal())); }
-  catch (e) {
-    /* Fenêtre ancienne illisible : on repart d'aujourd'hui plutôt que de perdre la carte. */
-    if (!decal()) { console.warn('Consommation indisponible', e); return; }
-    STATE.consoDecal = 0;
-    try { d = await donneesConso(fenetreConso(mode(), 0)); } catch (e2) { console.warn('Consommation indisponible', e2); return; }
-  }
+  try { d = await donneesConso(fenetreConso(mode(), 0)); } catch (e) { console.warn('Consommation indisponible', e); return; }
   if (STATE.view !== 'controle' || page !== $('#page')) return;
   const vieille = $('#conso-stock'); if (vieille) vieille.remove();
   const bc = document.createElement('div');
@@ -2070,7 +2067,7 @@ async function carteConsommation(page) {
   bc.style.marginTop = '14px';
   let jeton = 0;
   const dessiner = () => {
-    bc.innerHTML = htmlCarteConso(d, mode(), decal());
+    bc.innerHTML = htmlCarteConso(d, mode(), decal(), decal() <= limite());
     bc.querySelectorAll('[data-consomode]').forEach(b => b.onclick = () => {
       STATE.consoMode = b.dataset.consomode; STATE.consoDecal = 0; aller();
     });
