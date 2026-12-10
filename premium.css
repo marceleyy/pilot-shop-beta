@@ -1015,7 +1015,7 @@ select,select:focus{
    restait invisible. Correctif assumé : même traitement que #rattach, en
    couche fixe au-dessus de la connexion (260, sous le toast à 300). */
 #rattach,#amorcage{
-  position:fixed;inset:0;z-index:260;
+  position:fixed;top:0;right:0;bottom:0;left:0;z-index:260;
   background:
     radial-gradient(70vw 50vh at 10% -5%, rgba(201,216,168,.42), transparent 62%),
     radial-gradient(60vw 46vh at 95% 105%, rgba(239,195,208,.34), transparent 62%),
@@ -1366,7 +1366,7 @@ button.fr-ligne:focus-visible{outline:2px solid var(--cacao);outline-offset:-2px
    Fenêtre en verre dépoli sur un fond flou crème, bordeaux et café.
    Affichage seulement : les cartes existantes gardent leur contenu. */
 #tdb.tdb-verre{position:relative;isolation:isolate;border-radius:28px;padding:16px;overflow:hidden;margin-bottom:8px;background:var(--creme)}
-#tdb.tdb-verre::before{content:"";position:absolute;inset:-60px;z-index:-1;filter:blur(40px);pointer-events:none;
+#tdb.tdb-verre::before{content:"";position:absolute;top:-60px;right:-60px;bottom:-60px;left:-60px;z-index:-1;filter:blur(40px);pointer-events:none;
   background:radial-gradient(28% 40% at 12% 18%,#FFFFFF,transparent 70%),radial-gradient(30% 50% at 88% 28%,#E9C3CF,transparent 70%),
   radial-gradient(40% 35% at 70% 92%,#E3CDB0,transparent 70%),radial-gradient(22% 60% at 4% 80%,#F1D9C8,transparent 70%),linear-gradient(160deg,#F3E4D6,var(--creme))}
 .tdb-fenetre{border-radius:24px;padding:16px;background:rgba(255,252,247,.5);border:1px solid rgba(255,255,255,.8);

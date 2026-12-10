@@ -8,7 +8,7 @@
    elle qui déclenche le re-téléchargement. Un appareil déjà installé garderait
    sinon l'ancien cache, et n'irait jamais chercher les fichiers ajoutés — le
    scan hors ligne ne marcherait que sur les appareils neufs. */
-const CACHE   = 'pilotshop-cache-v87';
+const CACHE   = 'pilotshop-cache-v88';
 /* Cache des ressources externes. Il ne sert plus : XLSX est désormais servi
    par l'application (vendor/). Son ancien contenu — la copie du CDN, gardée
    « cache d'abord » sous ce nom fixe et jamais revalidée — est purgé à
@@ -326,7 +326,7 @@ function pageSecours() {
   return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
     '<title>Pilot-Shop</title><style>' +
-    'body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#F2E9DB;color:#2A170A;' +
+    'body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:#F2E9DB;color:#2A170A;' +
     'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px;text-align:center}' +
     '.b{background:#FBF7F0;border-radius:16px;padding:28px;max-width:380px;box-shadow:0 6px 24px rgba(91,55,24,.12)}' +
     'h1{margin:0 0 6px;font-size:22px}p{color:#5B3718;font-size:14px;line-height:1.5;margin:0}' +
