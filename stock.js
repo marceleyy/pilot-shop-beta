@@ -2017,7 +2017,8 @@ async function carteConsommation(page) {
   };
   dessiner();
   /* Sous les articles à commander, sinon sous les réceptions à confirmer. */
-  const apres = [$('#sous-seuil'), $('#rc-attente'), $('#ctl-meteo')].filter(x => x && x.parentNode === page)[0];
+  /* Juste sous le tableau de bord s'il est là (il range sous-seuil et météo chez lui). */
+  const apres = [$('#tdb'), $('#sous-seuil'), $('#rc-attente'), $('#ctl-meteo')].filter(x => x && x.parentNode === page)[0];
   page.insertBefore(bc, apres ? apres.nextSibling : (page.firstChild ? page.firstChild.nextSibling : null));
 }
 

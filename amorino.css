@@ -89,6 +89,43 @@ body::before{display:none!important}
 /* --- Saisie : halo pistacchio ---------------------------------------------- */
 :focus-visible{outline-color:#6B6845}
 
+/* --- Tableau de bord (tableau.js) -------------------------------------------
+   Le fond flou rose et les dégradés bordeaux, bleu, vert vif et orange
+   sortaient de la charte. Chaque zone garde une teinte à elle, prise dans la
+   palette Amorino. Seul « urgent » (tdb-g1) reste rouge : c'est une alerte. */
+#tdb.tdb-verre::before{
+  background:radial-gradient(28% 40% at 12% 18%,#FFFFFF,transparent 70%),radial-gradient(30% 50% at 88% 28%,#D6D3BE,transparent 70%),
+  radial-gradient(40% 35% at 70% 92%,#E6D3B3,transparent 70%),radial-gradient(22% 60% at 4% 80%,#EBEAE1,transparent 70%),
+  linear-gradient(160deg,#EFE4D2,var(--creme))}
+.tdb-fenetre{box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 30px 60px -30px rgba(91,55,24,.35)}
+/* Pertes du mois : marron foncé, lueur pistacchio */
+.tdb-hero{background:radial-gradient(120% 120% at 85% 15%,#7D7A58 0%,transparent 55%),linear-gradient(135deg,#2A170A 35%,#5B3718)}
+/* Zones : pistacchio, marron foncé, marron 465C, marron moyen */
+.tdb-g4{background:linear-gradient(135deg,#4A4729,#6F6B48)}
+.tdb-g5{background:linear-gradient(135deg,#3A2311,#6B4524)}
+.tdb-g6{background:linear-gradient(135deg,#5E4520,#87683A)}
+/* « À surveiller » : ambre, distinct du rouge urgent et des zones */
+.tdb-g2{background:linear-gradient(135deg,#6A4A0E,#8F6414)}
+.tdb-g7{background:linear-gradient(135deg,#4E3E28,#7E6848)}
+.tdb-g1{background:linear-gradient(135deg,#6E1C24,#9E3038)}
+/* Repères : pistacchio au lieu de l'or, aujourd'hui en marron foncé */
+.tdb-titre .ic{color:#6B6845}
+.tdb-barre i{background:#A7A37C}
+.tdb-jour.auj{background:#5B3718}
+.tdb-jour.auj span,.tdb-jour.auj b{color:#F2E9DB}
+.tdb-jour.ev::after{background:#9B815D}
+.tdb-jour.auj.ev::after{background:#E6D3B3}
+.tdb-date{background:#5B3718}
+
+/* Haut de la tour rangé dans le tableau (tdbRanger) : météo, personne en
+   service et valeur du stock sur une rangée, puis commandes et alertes. */
+#tdb-jour{margin:14px 0 16px}
+#tdb #ctl-meteo{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+#tdb #ctl-meteo > *,#tdb #ctl-meteo .card{margin:0;height:100%}
+#tdb #sous-seuil{margin-top:10px}
+#tdb #ctl-alertes .entete{margin-top:14px}
+#tdb #ctl-alertes .entete h3{font-size:14px;font-weight:700}
+
 /* --- L'impression reste sur fond blanc ------------------------------------- */
 @media print{
   html,body{background:#fff!important;color:#000}
