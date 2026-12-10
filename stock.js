@@ -1866,9 +1866,6 @@ function moisPlus(jour, k) {
   const d = new Date(+jour.slice(0, 4), +jour.slice(5, 7) - 1 + k, 1);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
 }
-function nbJoursFen(du, au) {
-  return Math.round((new Date(au + 'T12:00:00') - new Date(du + 'T12:00:00')) / 864e5) + 1;
-}
 function fenetreConso(mode, decal) {
   const j = today();
   let du, au;
@@ -1941,13 +1938,11 @@ function nL(v) { return n1(v) + ' L'; }
 
 /* Somme d'une fenêtre [du, au] : litres, achats, jours d'ouverture. */
 function cumulConso(d, du, au) {
-  const r = { litres: 0, eur: 0, sansPrix: 0, livraisons: 0, ouverts: 0 };
+  const r = { litres: 0, eur: 0, sansPrix: 0, livraisons: 0 };
   for (let x = du; x <= au; x = addD(x, 1)) {
     r.litres += d.parJour[x] || 0;
     const a = d.achatsJour[x];
     if (a) { r.eur += a.eur; r.sansPrix += a.sansPrix; r.livraisons += a.bl.size; }
-    /* Aujourd'hui ne compte que s'il a déjà des bacs ouverts (journée en cours). */
-    if (jourOuvert(x) && (x < today() || d.parJour[x])) r.ouverts++;
   }
   return r;
 }
@@ -1974,20 +1969,17 @@ function serieConso(d, pas) {
 }
 
 /* Barres en HTML pur : la barre en cours est hachurée, elle n'est pas finie.
-   (Plus de 14 barres : une étiquette sur deux.) */
+*/
 function barresConso(serie) {
   const max = Math.max(1, ...serie.map(x => x.v));
-  const dense = serie.length > 14;
   const resume = serie.map(x => x.titre + ' : ' + nL(x.v) + (x.encours ? ' (en cours)' : '')).join(', ');
-  /* « serre » : sur téléphone, plus de 8 barres → une étiquette sur deux (amorino.css). */
-  return '<div class="conso-barres' + (serie.length > 8 && !dense ? ' serre' : '') + '" role="img" aria-label="' + esc(resume) + '">' +
+  return '<div class="conso-barres" role="img" aria-label="' + esc(resume) + '">' +
     serie.map((x, i) => {
       const h = x.v > 0 ? Math.max(3, Math.round(x.v / max * 100)) : 0;
-      const montre = !dense || i % 2 === (serie.length - 1) % 2;
       return '<div class="cb" title="' + esc(x.titre + ' : ' + nL(x.v)) + '">' +
-        '<span class="cb-v">' + (x.v > 0 && montre ? n1(x.v) : '') + '</span>' +
+        '<span class="cb-v">' + (x.v > 0 ? n1(x.v) : '') + '</span>' +
         '<div class="cb-z"><div class="cb-b' + (x.encours ? ' encours' : '') + '" style="height:' + h + '%"></div></div>' +
-        '<span class="cb-l">' + (montre ? esc(x.l) : '') + '</span></div>';
+        '<span class="cb-l">' + esc(x.l) + '</span></div>';
     }).join('') + '</div>';
 }
 
@@ -2030,9 +2022,11 @@ function htmlCarteConso(d, mode, decal) {
   const m0 = moisPlus(d.fen.au, 0), m1 = moisPlus(m0, -1);
   const a = cumulConso(d, m0, d.fen.au), ap = cumulConso(d, m1, addD(m0, -1));
   const nomM = k => MOIS[+k.slice(5, 7) - 1];
+  /* Semaine passée qui finit avant la fin du mois : achats arrêtés à ce jour, on le dit. */
+  const coupe = decal && d.fen.au < addD(moisPlus(m0, 1), -1);
   const achatsD = (a.livraisons ? a.livraisons + ' ' + accord(a.livraisons, 'livraison') : 'Aucune livraison') +
     (a.sansPrix ? ' · ' + a.sansPrix + ' ' + accord(a.sansPrix, 'ligne') + ' sans prix' : '') +
-    (ap.eur > 0 ? ' · ' + nomM(m1) + ' : ' + eur(ap.eur) : '');
+    (ap.eur > 0 ? ' · ' + nomM(m1) + ' : ' + eur(ap.eur) : '') + (coupe ? ' · jusqu’au ' + fmtDC(d.fen.au) : '');
 
   return carte('<div class="ch" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
       '<h2 style="flex:1;min-width:0">Consommation de glace</h2>' +
@@ -2059,9 +2053,16 @@ function htmlCarteConso(d, mode, decal) {
    relues que si la fenêtre sort de ce qui est déjà chargé. */
 async function carteConsommation(page) {
   const mode = () => STATE.consoMode === 'mois' ? 'mois' : 'semaine';
-  const decal = () => Math.min(0, STATE.consoDecal || 0);
+  /* Deux ans en arrière au plus : au-delà, la lecture par mois (60 au plus) perdrait les mois récents. */
+  const decal = () => Math.max(mode() === 'mois' ? -24 : -104, Math.min(0, STATE.consoDecal || 0));
   let d;
-  try { d = await donneesConso(fenetreConso(mode(), decal())); } catch (e) { console.warn('Consommation indisponible', e); return; }
+  try { d = await donneesConso(fenetreConso(mode(), decal())); }
+  catch (e) {
+    /* Fenêtre ancienne illisible : on repart d'aujourd'hui plutôt que de perdre la carte. */
+    if (!decal()) { console.warn('Consommation indisponible', e); return; }
+    STATE.consoDecal = 0;
+    try { d = await donneesConso(fenetreConso(mode(), 0)); } catch (e2) { console.warn('Consommation indisponible', e2); return; }
+  }
   if (STATE.view !== 'controle' || page !== $('#page')) return;
   const vieille = $('#conso-stock'); if (vieille) vieille.remove();
   const bc = document.createElement('div');
@@ -2081,7 +2082,9 @@ async function carteConsommation(page) {
     const f = fenetreConso(mode(), decal()), mien = ++jeton;
     if (moisPlus(f.du, -1) < d.depuis) {
       bc.classList.add('charge');
-      try { const x = await donneesConso(f); if (mien !== jeton) return; d = x; }
+      /* Hors ligne, les mois non lus reviendraient vides (0 L) : on ne s'y risque pas. */
+      try { if (navigator.onLine === false) throw new Error('hors ligne');
+            const x = await donneesConso(f); if (mien !== jeton) return; d = x; }
       catch (e) {
         if (mien !== jeton) return;
         /* Données plus anciennes illisibles (hors ligne) : on reste où on était. */
