@@ -792,21 +792,28 @@ const pireCouleur = cs => cs.indexOf('bad') >= 0 ? 'bad' : cs.indexOf('warn') >=
 
 async function htmlConformite() {
   const j = today();
-  /* Fenêtre arrêtée à hier : le relevé du matin et les tâches du jour ne
-     sont pas encore dus, ils faisaient passer la carte à l'orange chaque matin. */
-  const C = (await controlesPreAudit(addD(j, -1), CONFORMITE.jours, true)).controles;
+  /* Fenêtre d'analyse choisie sur la tour (stock.js), sinon 7 jours.
+     Arrêtée à hier au plus tard : le relevé du matin et les tâches du jour ne
+     sont pas encore dus, ils faisaient passer la carte à l'orange chaque matin.
+     31 jours au plus, comme le pré-audit. */
+  const fen = typeof analyseFenetre === 'function' ? analyseFenetre() : { du: addD(j, -CONFORMITE.jours), au: j };
+  const fin = fen.au < j ? fen.au : addD(j, -1);
+  const nbJ = Math.max(1, Math.min(31, Math.round((new Date(fin + 'T12:00:00') - new Date(fen.du + 'T12:00:00')) / 864e5) + 1));
+  const C = (await controlesPreAudit(fin, nbJ, true)).controles;
   const ctl = id => C.filter(x => x.id === id)[0] || { c:'n', texte:'' };
   const releves = ctl('releves'), crit = ctl('crit');
   const temp = { c: pireCouleur([releves.c, crit.c]), texte: releves.texte + ' · ' + crit.texte };
   /* Les DLC se lisent aujourd'hui (produits ouverts en ce moment). Une
      semaine sans lot ouvert n'est pas un défaut : le nombre reste en texte. */
-  const fifo = await calculFIFO(monthKey(j));
+  /* État du jour : seulement si la fenêtre va jusqu'à aujourd'hui. */
+  const fifo = fen.au >= j ? await calculFIFO(monthKey(j)) : [];
   const depasses = fifo.filter(f => f.c === 'rouge');
-  const ouv = { c: depasses.length ? 'bad' : 'ok',
+  /* Fenêtre passée : pas d'état du jour, la couleur vient des ouvertures tracées. */
+  const ouv = { c: depasses.length ? 'bad' : fen.au >= j ? 'ok' : ctl('lots').c,
     texte: ctl('lots').texte + ' · ' + (depasses.length
       ? depasses.length + ' ' + accord(depasses.length, 'produit dépassé', 'produits dépassés') + ' : ' +
         [...new Set(depasses.map(f => f.nom))].slice(0, 3).join(', ')
-      : 'aucun produit ouvert dépassé') };
+      : fen.au >= j ? 'aucun produit ouvert dépassé' : 'DLC lues au jour le jour') };
   const lignes = [
     ['Nettoyages', ctl('nettoyage'), 'clean'],
     ['Températures', temp, 'temp'],
@@ -814,8 +821,8 @@ async function htmlConformite() {
   ];
   const glob = pireCouleur(lignes.map(l => l[1].c));
 
-  /* Semaine en cours, du lundi au dimanche. */
-  const lundi = addD(j, 1 - jourISO(j));
+  /* Semaine du dernier jour de la fenêtre, du lundi au dimanche. */
+  const lundi = addD(fen.au, 1 - jourISO(fen.au));
   const semaine = [];
   for (let i = 0; i < 7; i++) {
     const d = addD(lundi, i);
@@ -832,12 +839,12 @@ async function htmlConformite() {
 
   return carte(
     '<div class="rang"><div style="flex:1;min-width:0"><h2>Conformité audit</h2>' +
-    '<div class="cs">Registres des ' + CONFORMITE.jours + ' derniers jours, jusqu’à hier</div></div>' +
+    '<div class="cs">Registres du ' + fmtDC(addD(fin, 1 - nbJ)) + ' au ' + fmtDC(fin) + ' · ' + nbJ + ' ' + accord(nbJ, 'jour') + '</div></div>' +
     pastille(glob, CONFORMITE.libelles[glob]) + '</div>' +
     '<div class="conf-lignes">' + lignes.map(l =>
       '<button type="button" class="conf-l ' + l[1].c + '" data-go="' + l[2] + '">' +
       '<span class="conf-p" aria-hidden="true"></span>' +
-      '<span class="conf-t"><b>' + esc(l[0]) + '</b><span class="mini">' + esc(l[1].texte.split(' en ' + CONFORMITE.jours + ' jours').join('')) + '</span></span>' +
+      '<span class="conf-t"><b>' + esc(l[0]) + '</b><span class="mini">' + esc(l[1].texte.split(' en ' + nbJ + ' jours').join('')) + '</span></span>' +
       '<span class="conf-e">' + esc(CONFORMITE.libelles[l[1].c]) + '</span></button>').join('') + '</div>', 'plat') +
 
     carte(
@@ -866,23 +873,37 @@ async function htmlConformite() {
             '<span class="mini">' + (v.ok ? 'Fait par ' + esc(v.par || '—') + (v.at ? ' à ' + heure(v.at) : '')
               : 'À faire aujourd’hui' + (qui ? ' · ' + esc(qui) : '')) + '</span></span></div>';
         }).join('') + '</div>'
-      : '<p class="mini" style="margin-top:10px">' + (auj && auj.ferme ? 'Boutique fermée aujourd’hui.' : 'Aucune tâche hebdomadaire prévue aujourd’hui.') + '</p>'),
+      : !auj ? ''
+      : '<p class="mini" style="margin-top:10px">' + (auj.ferme ? 'Boutique fermée aujourd’hui.' : 'Aucune tâche hebdomadaire prévue aujourd’hui.') + '</p>'),
     'plat');
 }
+
+/* Un changement de dates en cours de lecture : seule la dernière lecture s'affiche. */
+let _confJeton = 0;
+function dessinerConformite(slot) {
+  const mien = ++_confJeton;
+  slot.classList.add('charge');
+  /* Un lot de lectures (DB.prelire) : une clé relue n'est demandée qu'une fois. */
+  const lot = DB.ouvrirLot();
+  htmlConformite().then(html => {
+    if (mien !== _confJeton || STATE.view !== 'controle' || !document.body.contains(slot)) return;
+    slot.classList.remove('charge');
+    slot.className = 'grid g2 conf-grille';
+    slot.innerHTML = html;
+    slot.querySelectorAll('[data-go]').forEach(b => b.onclick = () => rendre(b.dataset.go, false, b.dataset.jour));
+  }).catch(e => { slot.classList.remove('charge'); console.warn('Conformité indisponible', e); })
+    .finally(() => DB.fermerLot(lot));
+}
+document.addEventListener('pilot:analyse', () => {
+  const slot = $('#ctl-conformite');
+  if (slot && STATE.view === 'controle') dessinerConformite(slot);
+});
 
 const V_controle_avantConformite = V.controle;
 V.controle = async function () {
   await V_controle_avantConformite.apply(this, arguments);
   const slot = $('#ctl-conformite');
   if (!slot || !STATE.user || STATE.user.role !== 'manager') return;
-  /* Sans attendre : sept jours de registres à lire, la page reste utilisable. */
-  /* Un lot de lectures (DB.prelire) : une clé relue n'est demandée qu'une fois. */
-  const lot = DB.ouvrirLot();
-  htmlConformite().then(html => {
-    if (STATE.view !== 'controle' || !document.body.contains(slot)) return;
-    slot.className = 'grid g2 conf-grille';
-    slot.innerHTML = html;
-    slot.querySelectorAll('[data-go]').forEach(b => b.onclick = () => rendre(b.dataset.go, false, b.dataset.jour));
-  }).catch(e => console.warn('Conformité indisponible', e))
-    .finally(() => DB.fermerLot(lot));
+  /* Sans attendre : les registres de la fenêtre à lire, la page reste utilisable. */
+  dessinerConformite(slot);
 };

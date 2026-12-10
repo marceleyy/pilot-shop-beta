@@ -12,7 +12,9 @@
    Le haut de la tour (météo, personne en service, valeur du stock, articles
    à commander, alertes) est déplacé dans le tableau par tdbRanger, qui retire
    les alertes et compteurs en double. Le reste (consommation, période,
-   urgences, fil « En direct ») reste en dessous, sous « Suivi du jour ».
+   urgences, fil « En direct ») reste en dessous, sous « Analyses », avec une
+   seule barre de dates (stock.js) pour la consommation et la conformité.
+   Articles à commander et alertes y deviennent des tuiles carrées (#tdb-tuiles).
 
    Chargé en dernier, après taches.js.
    ============================================================================= */
@@ -334,7 +336,7 @@ async function tdbDessiner(page) {
     '<div class="tdb-col">' + tdbActions(d) + tdbEquipements(d) + '</div>' +
     '<div class="tdb-col">' + tdbVisite(d) + tdbPertes(d) + '</div>' +
     '<div class="tdb-col">' + tdbAcces() + tdbCalendrier(d) + '</div></div></div>' +
-    '<div class="entete tdb-suite"><h3>Suivi du jour</h3></div>';
+    '<div class="entete tdb-suite"><h3>Analyses</h3></div>';
   /* Après le rappel « Mise en route » s'il est là, avant tout le reste. */
   const guide = page.firstChild && page.firstChild.querySelector && page.firstChild.querySelector('#gd-rep') ? page.firstChild : null;
   page.insertBefore(bloc, guide ? guide.nextSibling : page.firstChild);
@@ -399,10 +401,26 @@ function tdbRanger(bloc, deja, d) {
   });
   const kp = document.getElementById('ctl-kpi-per');
   if (kp && kp.children.length === 2) kp.className = 'grid g2';
+  /* Période de gestion : ses dates se changent dans Périodes, où sont aussi
+     les périodes clôturées. Un lien direct, une seule fois. */
+  const cp = kp && kp.parentNode;
+  if (cp && !cp.querySelector('[data-tdb-per]')) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn fantome sm tdb-per-lien'; b.dataset.tdbPer = '';
+    b.textContent = 'Changer ou voir les périodes';
+    b.onclick = () => rendre('periodes');
+    cp.appendChild(b);
+  }
   const al = jour.querySelector('#ctl-alertes');
   /* Toutes les alertes sont déjà dans le tableau : on le dit, plutôt qu'un vide. */
   if (al && !al.querySelector('.alerte')) al.innerHTML = '<div class="alerte ok"><span class="ai">•</span><div><b>Rien d’autre à signaler</b>' +
     '<p>Caisse, relevés et nettoyage sont à jour ; le reste est dans le tableau.</p></div></div>';
+  /* Articles à commander et alertes : tuiles carrées sur une grille, comme
+     les compteurs du haut (styles dans amorino.css). */
+  let tu = jour.querySelector('#tdb-tuiles');
+  if (!tu) { tu = document.createElement('div'); tu.id = 'tdb-tuiles'; }
+  ['sous-seuil', 'ctl-alertes'].forEach(id => { const x = document.getElementById(id); if (x && jour.contains(x)) tu.appendChild(x); });
+  if (tu.children.length) jour.appendChild(tu); else tu.remove();
   /* Consommation dessinée avant le tableau : on la remet juste dessous. */
   const conso = document.getElementById('conso-stock');
   if (conso && conso.parentNode === bloc.parentNode && conso.previousSibling !== bloc) bloc.after(conso);
