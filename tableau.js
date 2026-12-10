@@ -13,6 +13,7 @@
    à commander, alertes) est déplacé dans le tableau par tdbRanger, qui retire
    les alertes et compteurs en double. Le reste (consommation, période,
    urgences, fil « En direct ») reste en dessous, sous « Suivi du jour ».
+   Articles à commander et alertes y deviennent des tuiles carrées (#tdb-tuiles).
 
    Chargé en dernier, après taches.js.
    ============================================================================= */
@@ -403,6 +404,12 @@ function tdbRanger(bloc, deja, d) {
   /* Toutes les alertes sont déjà dans le tableau : on le dit, plutôt qu'un vide. */
   if (al && !al.querySelector('.alerte')) al.innerHTML = '<div class="alerte ok"><span class="ai">•</span><div><b>Rien d’autre à signaler</b>' +
     '<p>Caisse, relevés et nettoyage sont à jour ; le reste est dans le tableau.</p></div></div>';
+  /* Articles à commander et alertes : tuiles carrées sur une grille, comme
+     les compteurs du haut (styles dans amorino.css). */
+  let tu = jour.querySelector('#tdb-tuiles');
+  if (!tu) { tu = document.createElement('div'); tu.id = 'tdb-tuiles'; }
+  ['sous-seuil', 'ctl-alertes'].forEach(id => { const x = document.getElementById(id); if (x && jour.contains(x)) tu.appendChild(x); });
+  if (tu.children.length) jour.appendChild(tu); else tu.remove();
   /* Consommation dessinée avant le tableau : on la remet juste dessous. */
   const conso = document.getElementById('conso-stock');
   if (conso && conso.parentNode === bloc.parentNode && conso.previousSibling !== bloc) bloc.after(conso);
