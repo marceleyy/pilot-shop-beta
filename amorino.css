@@ -122,10 +122,34 @@ body::before{display:none!important}
 #tdb-jour{margin:14px 0 16px}
 #tdb #ctl-meteo{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 #tdb #ctl-meteo > *,#tdb #ctl-meteo .card{margin:0;height:100%}
-#tdb #sous-seuil{margin-top:10px}
 #tdb #ctl-alertes .entete{margin-top:14px}
 #tdb #ctl-alertes .entete h3{font-size:14px;font-weight:700}
 
+/* Articles à commander et alertes en tuiles carrées (#tdb-tuiles, tdbRanger),
+   sur la même grille que les compteurs. Seule la liste des articles est coupée :
+   « Voir » l'ouvre en entier ; le texte des alertes reste complet. */
+#tdb-tuiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+#tdb-tuiles > #sous-seuil,#tdb-tuiles > #ctl-alertes,#tdb-tuiles #ctl-alertes > .stack,#tdb-tuiles #ctl-alertes > .card{display:contents}
+#tdb-tuiles #ctl-alertes > .entete{display:none}
+#tdb-tuiles .alerte{flex-direction:column;align-items:flex-start;gap:10px;margin:0;min-height:190px;
+  padding:14px;border-radius:20px;border-width:1px;box-shadow:0 1px 0 rgba(91,55,24,.06)}
+#tdb-tuiles .alerte > div{flex:1;min-width:0;width:100%}
+#tdb-tuiles .alerte b{font-size:15px}
+#tdb-tuiles #sous-seuil .alerte b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#tdb-tuiles .alerte p{margin-top:6px;font-size:13px}
+#tdb-tuiles #sous-seuil .alerte p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#tdb-tuiles .alerte .go{margin:0;align-self:stretch}
+#tdb-tuiles .alerte .go .btn,#tdb-tuiles .alerte > .btn{width:100%;margin:0;align-self:stretch}
+
+/* Carte Consommation (stock.js) : barres et état de chargement des flèches ‹ ›. */
+#conso-stock .tdb-nav:disabled{opacity:.35;cursor:default}
+#conso-stock.charge{opacity:.55;transition:opacity .2s}
+.conso-barres{display:flex;align-items:stretch;gap:6px;height:140px;margin-top:14px}
+.conso-barres .cb{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.conso-barres .cb-v,.conso-barres .cb-l{min-height:13px;font-size:11px;white-space:nowrap;color:var(--noisette)}
+.conso-barres .cb-z{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.conso-barres .cb-b{width:100%;max-width:36px;border-radius:6px 6px 2px 2px;background:var(--pistache)}
+.conso-barres .cb-b.encours{background:repeating-linear-gradient(135deg,var(--pistache-l) 0 5px,#fff 5px 9px);border:1.5px solid var(--pistache)}
 /* --- L'impression reste sur fond blanc ------------------------------------- */
 @media print{
   html,body{background:#fff!important;color:#000}
