@@ -145,14 +145,32 @@ const DLC_RULES = {
   crepe_negatif:        { h: 4 * 24,    label: 'Crêpes −13 °C',              zone: 'negatif' },
   lait:                 { h: 2 * 24,    label: 'Lait',                       zone: 'positif' },
   vegetal:              { h: 5 * 24,    label: 'Alternative végétale',       zone: 'positif' },
-  /* Compléments repris des registres papier */
+  /* Compléments repris des registres papier, recalés le 11/12/2026 sur le
+     tableau officiel des durées de conservation (formation interne). */
   brioche:              { h: 4 * 24,   label: 'Brioche',                    zone: 'ambiant' },
-  crepe:                { h: 4 * 24,   label: 'Crêpes',                     zone: 'ambiant' },
-  coulis:               { h: 5 * 24,   label: 'Coulis',                     zone: 'positif' },
-  cake:                 { h: 8 * 24,   label: 'Cakes',                      zone: 'ambiant' },
+  /* Une crêpe n'est jamais gardée à température ambiante : 4 j à −13 °C
+     (crepe_negatif) ou 48 h à 0/+4 °C. */
+  crepe:                { h: 48,       label: 'Crêpes 0/+4 °C',             zone: 'positif' },
+  coulis:               { h: 5 * 24,   label: 'Coulis (squeezer jour/nuit)', zone: 'positif' },
+  coulis_ambiant:       { h: 3 * 24,   label: 'Coulis (squeezer ambiant)',  zone: 'ambiant' },
+  coulis_seau:          { h: 60 * 24,  label: 'Coulis (seau ambiant)',      zone: 'ambiant' },
+  /* Cakes : 6 j à 0/+4 °C, 5 j en vitrine jour/nuit, 4 j à l'ambiant (8 j
+     auparavant : au-delà de tous les maxima officiels). */
+  cake:                 { h: 4 * 24,   label: 'Cakes (ambiant)',            zone: 'ambiant' },
+  cake_positif:         { h: 6 * 24,   label: 'Cakes 0/+4 °C',              zone: 'positif' },
   cookie:               { h: 7 * 24,   label: 'Cookies',                    zone: 'ambiant' },
-  tarte:                { h: 5 * 24,   label: 'Tartes',                     zone: 'positif' },
+  tarte:                { h: 5 * 24,   label: 'Tartes (jour/nuit)',         zone: 'positif' },
+  tarte_ambiant:        { h: 48,       label: 'Tartes (ambiant)',           zone: 'ambiant' },
   topping:              { h: 60 * 24,  label: 'Toppings',                   zone: 'ambiant' },
+  amarena:              { h: 30 * 24,  label: 'Topping Amarena 0/+4 °C',    zone: 'positif' },
+  panettone:            { h: 4 * 24,   label: 'Panettone en tranches',      zone: 'ambiant' },
+  tiramisu:             { h: 5 * 24,   label: 'Tiramisu individuel 0/+4 °C (décongélation comprise)', zone: 'positif' },
+  choco_cup:            { h: 48,       label: 'Choco-cups 0/+4 °C',         zone: 'positif' },
+  chocolat_fontaine:    { h: 24,       label: 'Chocolat de la fontaine (70 °C)', zone: 'ambiant' },
+  matcha_poudre:        { h: 60 * 24,  label: 'Matcha en poudre ouvert',    zone: 'ambiant' },
+  matcha_concentre:     { h: 48,       label: 'Concentré de matcha 0/+4 °C', zone: 'positif' },
+  eau_minerale:         { h: 4 * 24,   label: 'Eau minérale ouverte',       zone: 'positif' },
+  eau_carafe:           { h: 48,       label: 'Eau en carafe',              zone: 'positif' },
   defaut:               { h: 5 * 24,   label: 'Autre produit ouvert',       zone: 'ambiant' }
 };
 
@@ -176,16 +194,39 @@ const DLC_MATCH = [
   { re: /macaron.*(gelato|glac)/i,          regle: 'macaron_gelato' },
   { re: /macaron.*tradi|tradi.*macaron/i,   regle: 'macaron_traditionnel' },
   { re: /gianduiotto/i,                     regle: 'gianduiotto' },
+  { re: /matcha.*concentr|concentr.*matcha/i, regle: 'matcha_concentre' },
+  { re: /matcha/i,                          regle: 'matcha_poudre' },
+  { re: /fontaine|chocolati[eè]re/i,        regle: 'chocolat_fontaine' },
+  { re: /choco.?cup/i,                      regle: 'choco_cup' },
   { re: /\blait\b/i,                        regle: 'lait' },
   { re: /avoine|amande|soja|v[eé]g[eé]tal/i, regle: 'vegetal' },
   { re: /brioche/i,                         regle: 'brioche' },
-  { re: /cr(ê|e)pe/i,                       regle: 'crepe' },
+  { re: /panettone/i,                       regle: 'panettone' },
+  { re: /tiramis/i,                         regle: 'tiramisu' },
+  { re: /amarena/i,                         regle: 'amarena' },
+  { re: /cr(ê|e)pe/i,                       regle: 'crepe_negatif' },
+  { re: /seau.*coulis|coulis.*seau/i,       regle: 'coulis_seau' },
   { re: /coulis/i,                          regle: 'coulis' },
   { re: /cake/i,                            regle: 'cake' },
   { re: /cookie/i,                          regle: 'cookie' },
   { re: /tarte|crostata|limone|nerina/i,    regle: 'tarte' },
-  { re: /topping/i,                         regle: 'topping' }
+  { re: /topping/i,                         regle: 'topping' },
+  { re: /carafe/i,                          regle: 'eau_carafe' },
+  { re: /\beau\b/i,                         regle: 'eau_minerale' }
 ];
+
+/* Date limite d'un produit ouvert le jour « ouvIso » (AAAA-MM-JJ).
+   Règle officielle : le jour de l'ouverture (ou de la sortie du −20) compte.
+   « 10 jours » = sorti le 18/06, jeté le 27/06 au soir, donc J+9 à 23:59.
+   Les durées en heures (48 h, 24 h) restent comptées depuis 8 h le jour J. */
+function limiteDLC(ouvIso, heures) {
+  if (heures >= 72 && heures % 24 === 0) {
+    const d = new Date(ouvIso + 'T23:59:59');
+    d.setDate(d.getDate() + heures / 24 - 1);
+    return d;
+  }
+  return new Date(new Date(ouvIso + 'T08:00:00').getTime() + heures * 3600e3);
+}
 
 /* -----------------------------------------------------------------------------
    6. ENCEINTES FROIDES
@@ -465,14 +506,19 @@ const FICHES = [
       /* −20 °C est bien le bas de la cible de la chambre froide, qui vise
          −20 à −17. J'avais « corrigé » en −18 sur un souvenir : vérification
          faite dans ENCEINTES, la fiche avait raison. */
-      'Sortir le bac de la chambre froide −20 °C.',
+      /* Recalé le 11/12/2026 sur la formation officielle : passage par
+         l'armoire −13 d'au moins 7 h, et 10 jours comptés depuis la sortie
+         du −20 (le code les comptait déjà ainsi, la fiche non). */
+      'Sortir le bac de la chambre froide −20 °C et le noter à l’armoire dans l’application.',
+      'Reporter la date de sortie du −20 sur l’étiquette du bac.',
+      'Laisser le bac au moins 7 h à l’armoire −13 °C : il remonte d’environ 1 °C par heure.',
       'Contrôler l’aspect, l’absence de cristaux et l’intégrité du film.',
-      'Scanner ou saisir le numéro de lot dans l’application.',
+      'Au passage en vitrine, scanner ou saisir le numéro de lot dans l’application.',
       'Placer en vitrine −13 °C, rosace montée, spatule dédiée.',
-      'Placer le bac le plus ancien devant : premier entré, premier sorti.'
+      'Placer le bac le plus ancien devant : premier entré, premier sorti. Remplacer un bac quand il arrive au dernier quart.'
     ],
-    securite: 'Ne jamais recongeler un bac remonté en température.',
-    validite: '10 jours après ouverture'
+    securite: 'Ne jamais recongeler un bac remonté en température. Aucune date de plus de 10 jours en vitrine : c’est un point lourd de l’audit.',
+    validite: '10 jours depuis la sortie du −20, jour de sortie compté : sorti le 18, jeté le 27 au soir'
   },
   {
     id: 'f05', cat: 'Sécurité', titre: 'Rupture de la chaîne du froid', icone: '🚨', duree: 'immédiat',
@@ -485,6 +531,23 @@ const FICHES = [
       'Ne pas remettre en vente un produit dont on ignore la durée d’exposition.'
     ],
     securite: 'En cas de doute sur un produit, il se jette et se déclare en perte.',
+    validite: 'Procédure permanente'
+  },
+  {
+    /* Ajoutée le 11/12/2026 : le kit allergène complet et la procédure connue
+       de l'équipe sont deux points CRITIQUES de l'audit. */
+    id: 'f12', cat: 'Sécurité', titre: 'Kit allergène : servir un client allergique', icone: '🟢', duree: '2 min',
+    resume: 'Avertir sans jamais refuser, puis servir avec le kit : spatule propre par parfum, au cœur du bac.',
+    etapes: [
+      'Avertir le client du risque de contamination croisée : on peut le déconseiller, jamais refuser de le servir.',
+      'Vérifier dans la page Allergènes que les parfums choisis ne contiennent pas son allergène.',
+      'Se laver les mains au savon antibactérien.',
+      'Prendre le kit allergène : boîte hermétique étiquetée, au moins 5 spatules désinfectées au Bactalim 1 %, et une lavette verte à usage unique.',
+      'Pour chaque parfum : retirer la première couche du bac, puis servir au cœur du bac avec une spatule propre. Une spatule par parfum.',
+      'Le kit sert aussi pour un cornet sans gluten et pour tout client intolérant.',
+      'Après usage : rincer les spatules, les tremper au Bactalim 1 %, frotter avec la lavette verte, laisser agir 15 min, rincer, sécher au papier, remettre dans la boîte.'
+    ],
+    securite: 'Le kit doit toujours être complet (au moins 5 spatules propres). Une lavette verte ne sert qu’aux allergènes, puis se jette.',
     validite: 'Procédure permanente'
   },
   {
@@ -574,19 +637,19 @@ const FICHES = [
   },
   {
     id: 'f08', cat: 'Cafétéria', titre: 'Chocolat chaud à la chocolatière', icone: '🍫', duree: '30 min',
-    resume: 'Un sachet de 220 g pour un litre de lait, cuve préparée le jour même.',
+    resume: 'Un sachet de 220 g pour un litre de lait, maintien à 70 °C, DLC 24 h affichée.',
     etapes: [
       'Vérifier que la cuve est propre et sèche, couvercle et robinet en place.',
       'Verser 1 L de lait entier froid, puis 1 sachet de 220 g de chocolat en poudre (noir, lait ou noisette).',
       'Mettre en chauffe avec le malaxeur, couvercle fermé, environ 25 min, jusqu’à ce que le chocolat nappe la cuillère.',
-      'Noter l’heure de préparation et le parfum sur l’étiquette de la cuve.',
-      'Laisser en maintien au chaud (au moins 63 °C) pendant le service, malaxeur en marche.',
+      'Noter sur la cuve la date et l’heure de préparation et le parfum ; noter sur la fiche de traçabilité le numéro de lot du sachet, la date de préparation et la date du dernier nettoyage.',
+      'Laisser en maintien à 70 °C pendant le service, malaxeur en marche. Un litre donne environ 5 chocolats.',
       'Servir au robinet dans le gobelet petit, moyen ou grand ; chantilly sur demande.',
       'Ne jamais compléter une cuve entamée : la terminer, ou la vider avant d’en refaire une.',
-      'En fin de journée : vider, laver cuve et malaxeur à l’eau chaude savonneuse, désinfecter au Bactalim 1 %, rincer, sécher.'
+      'Cuve terminée, ou au plus tard 24 h après la préparation : vider, laver cuve et malaxeur à l’eau chaude savonneuse, désinfecter au Bactalim 1 %, rincer, sécher.'
     ],
     securite: 'Cuve et robinet brûlants : ne pas ouvrir le couvercle en chauffe. Allergènes : lait, et fruits à coque pour le chocolat noisette.',
-    validite: 'Le jour même. Le reste en cuve le soir se jette et se déclare en perte.'
+    validite: '24 h après la préparation, date affichée sur la cuve. Au-delà, le reste se jette et se déclare en perte.'
   }
 ];
 

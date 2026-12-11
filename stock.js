@@ -4173,7 +4173,7 @@ async function bacsArmoire() {
   return ev.filter(e => e && e.t === 'entree' && e.id && !sortis.has(e.id) &&
                        /^\d{4}-\d{2}-\d{2}$/.test(e.j))
     .map(e => {
-      const limite = new Date(new Date(e.j + 'T08:00:00').getTime() + heures * 3600e3);
+      const limite = limiteDLC(e.j, heures);
       return { id: e.id, cle: e.c, lot: e.l || '', jour: e.j, at: e.a,
                limite: isoOf(limite), resteH: Math.round((limite - Date.now()) / 3600e3) };
     })
@@ -4361,7 +4361,7 @@ async function bacsVitrine() {
     /* Un bac dont la DLC est dépassée n'est pas proposé : il doit passer par
        « Jeter » du Frigo (perte ou fini), pas disparaître en « fini ». */
     const h = (DLC_RULES[regleDLC(k.slice(2), 'g')] || DLC_RULES.defaut).h;
-    if (new Date(v.ouv + 'T08:00:00').getTime() + h * 3600e3 < Date.now()) return null;
+    if (limiteDLC(v.ouv, h).getTime() < Date.now()) return null;
     return { cle: k, parfum: k.slice(2), lot: v.lot, ouv: v.ouv, at: v.at || '', mois: src[k] };
   }).filter(Boolean).sort((a, b) => a.parfum.localeCompare(b.parfum, 'fr'));
 }
