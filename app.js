@@ -5962,14 +5962,14 @@ function modifierPeriode(per) {
           retiré, orange à compléter, rouge DLC dépassée). */
        let retrait = null, retraitTxt = '—', etat, alerte = false, borne, c = 'gris';
        if (marque && v.retraitNonSaisi) {
-         retraitTxt = 'Date non saisie'; etat = 'Retiré'; borne = isoOf(new Date(v.jete));
+         retraitTxt = 'Date non saisie'; etat = 'Terminé'; borne = isoOf(new Date(v.jete));
        } else if (marque) {
          retrait = isoOf(new Date(v.jete)); retraitTxt = fmtD(retrait); borne = retrait;
-         etat = v.fini === false ? 'Jeté (perte)' : 'Retiré';
+         etat = v.fini === false ? 'Jeté (perte)' : 'Terminé';
        } else if (suivant && suivant <= limite) {
          /* Remplacé par un bac du même produit avant sa date limite : retiré
            ce jour-là (le scan d'un nouveau mois ne marque pas l'ancien). */
-         retrait = suivant; retraitTxt = fmtD(suivant); etat = 'Retiré (remplacé)'; borne = suivant;
+         retrait = suivant; retraitTxt = fmtD(suivant); etat = 'Terminé (remplacé)'; borne = suivant;
        } else if (suivant) {
          retraitTxt = 'Au plus tard le ' + fmtD(suivant) + ' (limite ' + fmtD(limite) + ')';
          etat = 'Retrait non scanné'; borne = suivant; alerte = true; c = 'orange';
@@ -6061,7 +6061,7 @@ function modifierPeriode(per) {
        '<div class="pv-s">2. Nettoyage et désinfection</div>' +
        (nets.length
          ? '<table><thead><tr><th>Date</th><th>Jour</th><th>Tâche validée</th>' +
-           '<th>Par</th><th>Heure</th></tr></thead><tbody>' +
+           '<th>Par</th></tr></thead><tbody>' +
            /* Une ligne par TÂCHE, pas par jour : c'est le libellé qui atteste,
               pas le compte. La date n'est répétée que sur la première ligne du
               jour, pour que le tableau reste lisible. */
@@ -6069,8 +6069,7 @@ function modifierPeriode(per) {
              '<tr><td>' + (i ? '' : x.d.split('-').reverse().join('/')) + '</td>' +
              '<td>' + (i ? '' : nomJour(x.d)) + '</td>' +
              '<td>' + esc(t.nom) + '</td>' +
-             '<td>' + esc(t.par) + '</td>' +
-             '<td>' + (t.at ? heure(t.at) : '') + '</td></tr>').join('')
+             '<td>' + esc(t.par) + '</td></tr>').join('')
            ).join('') +
            '</tbody></table>' +
            '<div style="font-size:9.5px">' +
@@ -6083,15 +6082,14 @@ function modifierPeriode(per) {
    
        '<div class="pv-s">3. Traçabilité des lots ouverts</div>' +
        (fifo.length
-         ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Retiré le</th><th>Durée</th><th>État</th><th>Par</th></tr></thead><tbody>' +
+         ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Retiré le</th><th>État</th><th>Par</th></tr></thead><tbody>' +
            fifo.map(f => '<tr class="pv-lot ' + f.c + '"' + (f.alerte ? ' style="font-weight:700"' : '') + '><td>' + esc(f.nom) + '</td><td>' + esc(f.lot) + '</td>' +
              '<td>' + fmtD(f.ouv) + '</td>' +
              '<td>' + esc(f.retraitTxt) + '</td>' +
-             '<td>' + (f.jours ? f.jours + ' ' + accord(f.jours, 'jour') : '—') + '</td>' +
              '<td>' + esc(f.etat) + '</td>' +
              '<td>' + esc(f.par || '—') + '</td></tr>').join('') + '</tbody></table>' +
-           '<div style="font-size:9.5px">Durée comptée en jours, jour d’ouverture compris (ouvert et retiré le même jour = 1 jour). ' +
-           'Bande de couleur : vert en cours d’utilisation, gris retiré, orange retrait non scanné, rouge DLC dépassée. ' +
+           '<div style="font-size:9.5px">' +
+           'Bande de couleur : vert en cours d’utilisation, gris terminé, orange retrait non scanné, rouge DLC dépassée. ' +
            'Durées de vie après ouverture : ' + esc(fifo.dlc) + '.</div>'
          : '<div>Aucun lot ouvert enregistré sur la période.</div>') +
    
