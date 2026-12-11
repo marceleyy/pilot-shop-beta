@@ -1342,6 +1342,7 @@ input[type="time"]:focus, input[type="date"]:focus{
 #printview .pv-histo td{overflow-wrap:anywhere}
 #printview .pv-histo td:first-child{width:34%}
 #printview .sign{margin-top:26px;font-size:10.5px}
+#printview .pv-sous{margin:14px 0 6px;padding:4px 8px;font-size:11.5px;font-weight:700;background:#EEE;border-left:4px solid #A7A37C;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 /* Lots ouverts : même bande de couleur que les bacs du Frigo, à gauche de la ligne. */
 #printview tr.pv-lot td:first-child{border-left:7px solid #9E9E9E;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #printview tr.pv-lot.vert td:first-child{border-left-color:#2E7D32}
