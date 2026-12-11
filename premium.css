@@ -598,7 +598,7 @@ select,select:focus{
 .ecart .lg{color:var(--noisette)}
 
 /* --- Frigo virtuel (FIFO) : bord gauche + teinte + libellé ------------- */
-.fifo{border:1px solid;border-left-width:5px;border-radius:16px}
+.fifo{border:1px solid;border-left-width:12px;border-radius:16px}  /* bande d'état élargie (5 → 12 px, demande 11/12/2026) */
 .fifo.vert  {background:var(--pistache-l); border-color:var(--pistache-c); border-left-color:var(--pistache)}
 .fifo.orange{background:var(--caramel-l);  border-color:var(--caramel-c);  border-left-color:var(--caramel)}
 .fifo.rouge {background:var(--framboise-l);border-color:var(--framboise-c);border-left-color:var(--framboise)}
