@@ -101,15 +101,18 @@ function devinerFamille(nom) {
   /* Par identifiant, pas par position : les index [6] [7] [8] visaient
      chantilly, coulis et topping avant l'ajout de cremini, coffrets et
      cookies, et rangeaient la chantilly en cremini, le coulis en coffrets de
-     macarons, les toppings en cookies. Chantilly, coulis et toppings sont
-     testés d'abord : « Coulis gianduja » n'est pas un gianduiotto. */
+     macarons, les toppings en cookies. Macarons avant coulis (« Fior di
+     latte & coulis exotique »), coulis avant gianduja (« Coulis gianduja »).
+     null : libellé ambigu (sauce, nappage, seaux Cremino ou Amarena), le
+     manager choisit l'article à la confirmation. */
   const fam = id => FAMILLES_PRODUIT.filter(f => f.id === id)[0] || FAMILLES_PRODUIT[0];
   if (/chantilly/.test(n))                       return fam('chantilly');
-  if (/coulis/.test(n))                          return fam('coulis');
-  if (/topping|sauce|nappage/.test(n))           return fam('topping');
-  if (/macaron/.test(n) && /tradi|coffret/.test(n)) return fam('mac_trad');
+  if (/macaron/.test(n) && /tradi|coffret/.test(n) && !/gelato|glac/.test(n)) return fam('mac_trad');
   if (/macaron/.test(n) && /grandioso/.test(n)) return fam('mac_grandioso');
   if (/macaron/.test(n))                         return fam('mac_classico');
+  if (/sauce|nappage|cremino|\bseau\b/.test(n) || (/amarena/.test(n) && /topping|\d\s*kg/.test(n))) return null;
+  if (/coulis/.test(n))                          return fam('coulis');
+  if (/topping/.test(n))                         return fam('topping');
   if (/gianduiotto|gianduja/.test(n))            return fam('gianduiotto');
   if (/gaufre|waffle/.test(n))                   return fam('gaufre');
   if (/cr[eê]pe/.test(n))                        return fam('crepe');

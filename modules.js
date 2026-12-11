@@ -751,7 +751,8 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
           const fam = devinerFamille(l.produit);
           /* Rangé au sec sans article choisi : le manager dit, à la
              confirmation, si c'est un article existant ou un nouveau. */
-          if (l.lieu === 'sec' && !(fam.lieu === 'sec' || fam.stock === 'sec')) {
+          /* Libellé ambigu (devinerFamille → null) : rapproché à la main aussi. */
+          if (!fam || (l.lieu === 'sec' && !(fam.lieu === 'sec' || fam.stock === 'sec'))) {
             auStock++;
             aStocker.push({ cle:'', produit:l.produit.trim(), qte:num(l.qte), ref:l.ref || '',
                             lot:l.lot || '', dlc:l.dlc || '', famille:'sec', aRapprocher:true });
