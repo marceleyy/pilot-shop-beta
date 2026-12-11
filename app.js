@@ -5925,6 +5925,8 @@ function modifierPeriode(per) {
       - sinon : en cours d'utilisation, ou DLC dépassée si c'est le cas.
       Durée : jours calendaires, jour d'ouverture compris. */
    async function lotsRegistre(moisReg, debut, fin) {
+     /* Dates au format JJ/MM/AAAA, comme le reste du registre imprimé. */
+     const fmtD = d => String(d).split('-').reverse().join('/');
      const moisLus = [moisPrecedent(moisReg[0])].concat(moisReg);
      const recs = await Promise.all(moisLus.map(m => DB.get('lots:' + m, {})));
      const bacs = [], vus = {};
@@ -5961,7 +5963,11 @@ function modifierPeriode(per) {
        /* c : couleur de la bande, comme sur le Frigo (vert en cours, gris
           retiré, orange à compléter, rouge DLC dépassée). */
        let retrait = null, retraitTxt = '—', etat, alerte = false, borne, c = 'gris';
-       if (marque && v.retraitNonSaisi) {
+       if (marque && v.retraitNonSaisi && /^\d{4}-\d{2}-\d{2}$/.test(v.retraitEstime || '')) {
+         /* Date de retrait non relevée, estimée a posteriori : affichée comme
+            telle, jamais comme une date saisie. */
+         retraitTxt = fmtD(v.retraitEstime) + ' (estimée)'; etat = 'Terminé'; borne = v.retraitEstime;
+       } else if (marque && v.retraitNonSaisi) {
          retraitTxt = 'Date non saisie'; etat = 'Terminé'; borne = isoOf(new Date(v.jete));
        } else if (marque) {
          retrait = isoOf(new Date(v.jete)); retraitTxt = fmtD(retrait); borne = retrait;
@@ -6084,7 +6090,7 @@ function modifierPeriode(per) {
        (fifo.length
          ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Retiré le</th><th>État</th><th>Par</th></tr></thead><tbody>' +
            fifo.map(f => '<tr class="pv-lot ' + f.c + '"' + (f.alerte ? ' style="font-weight:700"' : '') + '><td>' + esc(f.nom) + '</td><td>' + esc(f.lot) + '</td>' +
-             '<td>' + fmtD(f.ouv) + '</td>' +
+             '<td>' + f.ouv.split('-').reverse().join('/') + '</td>' +
              '<td>' + esc(f.retraitTxt) + '</td>' +
              '<td>' + esc(f.etat) + '</td>' +
              '<td>' + esc(f.par || '—') + '</td></tr>').join('') + '</tbody></table>' +
