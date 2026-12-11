@@ -154,9 +154,12 @@ const DLC_RULES = {
   coulis:               { h: 5 * 24,   label: 'Coulis (squeezer jour/nuit)', zone: 'positif' },
   coulis_ambiant:       { h: 3 * 24,   label: 'Coulis (squeezer ambiant)',  zone: 'ambiant' },
   coulis_seau:          { h: 60 * 24,  label: 'Coulis (seau ambiant)',      zone: 'ambiant' },
-  /* Cakes : 6 j à 0/+4 °C, 5 j en vitrine jour/nuit, 4 j à l'ambiant (8 j
-     auparavant : au-delà de tous les maxima officiels). */
-  cake:                 { h: 4 * 24,   label: 'Cakes (ambiant)',            zone: 'ambiant' },
+  /* Cakes : 6 j à 0/+4 °C, 5 j jour ambiant / nuit au froid, 4 j toujours
+     à l'ambiant (8 j auparavant : au-delà de tous les maxima officiels).
+     La check-list officielle de fermeture remet cakes et coulis au frigo
+     positif chaque soir : c'est le régime jour/nuit, 5 j. */
+  cake:                 { h: 5 * 24,   label: 'Cakes (jour ambiant, nuit au froid)', zone: 'ambiant' },
+  cake_ambiant:         { h: 4 * 24,   label: 'Cakes (toujours à l’ambiant)', zone: 'ambiant' },
   cake_positif:         { h: 6 * 24,   label: 'Cakes 0/+4 °C',              zone: 'positif' },
   cookie:               { h: 7 * 24,   label: 'Cookies',                    zone: 'ambiant' },
   tarte:                { h: 5 * 24,   label: 'Tartes (jour/nuit)',         zone: 'positif' },
@@ -462,7 +465,8 @@ const FICHES = [
       'Remplir le seau ou le pulvérisateur avec 1 L d’eau froide.',
       'Ajouter 10 ml de Bactalim, soit un bouchon doseur rempli au premier trait.',
       'Mélanger sans faire mousser.',
-      'Appliquer sur surface déjà dégraissée, laisser agir 5 minutes.',
+      'Autres volumes : 5 ml pour 500 ml, 50 ml pour 5 L, 100 ml pour 10 L.',
+      'Appliquer sur surface déjà dégraissée, laisser agir 5 minutes contre les bactéries, 15 minutes contre les moisissures (vitrine inox, kit allergène).',
       'Rincer à l’eau potable si contact alimentaire direct, puis sécher.'
     ],
     securite: 'Gants obligatoires. Ne jamais mélanger avec un produit acide ou javellisé.',
@@ -489,10 +493,10 @@ const FICHES = [
     id: 'f03', cat: 'Produit', titre: 'Chantilly : recette et conservation', icone: '🥛', duree: '5 min',
     resume: '1 litre de crème pour un pot de sucre glace à ras. Durée de vie 48 h.',
     etapes: [
-      'Prendre 1 L de crème liquide bien froide, sortie du frigo au dernier moment.',
+      'Prendre 1 L de crème liquide à 35 % de matière grasse, bien froide, sortie du frigo au dernier moment.',
       'Remplir un pot de sucre glace à ras, sans tasser.',
       'Verser la crème et le sucre glace dans un récipient propre, mélanger au fouet jusqu’à ce que le sucre soit dissous.',
-      'Vérifier la température de la machine à chantilly, entre 0 et +4 °C.',
+      'Vérifier la température de la machine à chantilly, entre 0 et +4 °C, et la contrôler à la sonde une fois par jour : jamais au-dessus de 7 °C.',
       'Verser le mélange dans la cuve vide et propre : ne jamais ajouter un reste à une préparation neuve.',
       'Noter la date et l’heure de préparation sur l’étiquette, et saisir le lot de crème dans l’application.'
     ],
@@ -551,6 +555,64 @@ const FICHES = [
     validite: 'Procédure permanente'
   },
   {
+    /* Fiches ajoutées le 11/12/2026 depuis la formation officielle et le
+       guide d'audit 2026 (façonnage et poids : points CRITIQUES). */
+    id: 'f13', cat: 'Hygiène', titre: 'Lavettes de couleur et méthode TACT', icone: '🧽', duree: '2 min',
+    resume: 'Une couleur par usage, jamais d’éponge ni de grattoir.',
+    etapes: [
+      'Rose : surfaces en contact avec les aliments (plans, bacs, ustensiles).',
+      'Jaune : extérieur des machines, plans hors aliments, inox.',
+      'Bleue : zone client, tables, poubelles.',
+      'Verte : allergènes uniquement, à usage unique (kit allergène).',
+      'Nouvelles lavettes à l’ouverture le lundi, le mercredi et le samedi ; à la fermeture, bain de Bactalim par couleur, et jetées le dimanche, le mardi et le vendredi.',
+      'TACT, les quatre facteurs d’un bon nettoyage : Temps de contact, Action mécanique (frotter), Chimie (bon produit, bon dosage), Température de l’eau.'
+    ],
+    securite: 'Éponges et grattoirs interdits. Gants pour le Bactalim. Ne jamais passer une lavette bleue sur un plan alimentaire.',
+    validite: 'Procédure permanente'
+  },
+  {
+    id: 'f14', cat: 'Produit', titre: 'Poids et temps de service des cornets et pots', icone: '⚖️', duree: '1 min',
+    resume: 'Tolérance ±5 g. Une spatule par parfum.',
+    etapes: [
+      'Cornet Bambino : 85 g, 2 spatules, 20 s maximum.',
+      'Cornet Piccolo : 130 g, 4 spatules, 30 s maximum.',
+      'Cornet Classico : 176 g, 5 spatules, 40 s maximum.',
+      'Cornet Grande : 246 g, 6 spatules, 45 s maximum.',
+      'Pots : 85 g (10 s), 137 g (20 s), 168 g (20 s), 226 g (20 s), 283 g (40 s). La glace dépasse le bord d’une phalange.',
+      'Se peser régulièrement sur la balance du comptoir pour garder la main.'
+    ],
+    securite: 'À l’audit : au moins 2 pesées sur 3 dans les ±5 g ; un cornet à plus de 15 g d’écart est éliminatoire.',
+    validite: 'Procédure permanente'
+  },
+  {
+    id: 'f15', cat: 'Produit', titre: 'Décongélation et durées des pâtisseries', icone: '🍰', duree: '2 min',
+    resume: 'La durée de vie démarre à la sortie du −20, jour de sortie compté.',
+    etapes: [
+      'Cookies : décongélation 2 h à 0/+4 °C, puis 7 jours sur présentoir (jour à l’ambiant, nuit au froid).',
+      'Cakes : décongélation 3 h à 0/+4 °C, puis 6 jours au froid, 5 jours jour/nuit, 4 jours toujours à l’ambiant.',
+      'Tartes : décongélation 12 h à 0/+4 °C, puis 5 jours jour/nuit, 48 h à l’ambiant.',
+      'Tiramisu individuels : décongélation 12 h à 0/+4 °C, 5 jours au total décongélation comprise.',
+      'Au transfert : noter le numéro de lot, la date et l’heure de sortie dans l’application, et étiqueter chaque emballage avec sa DLC.',
+      'À chaque fermeture : cookies, cakes et coulis retournent au frigo positif.'
+    ],
+    securite: 'Ne jamais recongeler un produit décongelé. Premier sorti, premier vendu.',
+    validite: 'Procédure permanente'
+  },
+  {
+    id: 'f16', cat: 'Cafétéria', titre: 'Milkshakes et affogato', icone: '🥤', duree: '2 min',
+    resume: 'Milkshake : 150 ml de lait et 2 × 80 g de glace. Affogato : 80 g et un expresso.',
+    etapes: [
+      'Milkshake : 150 ml de lait entier et 2 boules de 80 g dans le bol, mixer 40 s.',
+      'Gourmand : chantilly, 15 g de coulis, croquants et wafer sur le dessus.',
+      'Vegan : lait d’avoine et sorbets uniquement, sans wafer.',
+      'Sorbet drink : 150 ml d’eau à la place du lait.',
+      'Affogato caffè : 80 g de glace dans le petit gobelet, un expresso de 40 ml versé devant le client.',
+      'Rincer le bol du mixeur aussitôt après usage.'
+    ],
+    securite: 'Allergènes : lait, et ceux des parfums et du wafer (lait, œufs). Toujours vérifier la page Allergènes.',
+    validite: 'À la commande, jamais à l’avance.'
+  },
+  {
     id: 'f06', cat: 'Caisse', titre: 'Clôture de caisse', icone: '💶', duree: '10 min',
     /* Alignée sur l'écran Caisse › Fermeture (modules.js, V.caisse) : cinq
        montants dans l'ordre du tiroir, puis deux contrôles automatiques
@@ -587,7 +649,7 @@ const FICHES = [
       'Poser le gobelet sous la tête : expresso pour un simple ou un déca, petit pour un double ou un allongé.',
       'Insérer la capsule : simple pour l’expresso et l’allongé, double pour le double, déca pour le déca.',
       'Lancer la touche courte (environ 40 ml) ; pour un double, environ 80 ml.',
-      'Allongé : compléter avec de l’eau chaude jusqu’à environ 120 ml.',
+      'Allongé : verser d’abord l’eau chaude (environ 80 ml), puis couler le café dessus pour garder la crema.',
       'Éjecter la capsule, servir avec une bûchette de sucre et une serviette.'
     ],
     securite: 'Gobelet brûlant : le tenir par la bague. Vider le bac à capsules et l’égouttoir chaque soir.',
