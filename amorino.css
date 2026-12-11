@@ -40,7 +40,20 @@ body::before{display:none!important}
    Barre du haut : un liseré de 6 px, assez pour reconnaître la marque sans
    voler de place au titre. Connexion : l'auvent entier, comme le Brand Book. */
 #topbar{background:rgba(242,233,219,.94);border-bottom:1px solid var(--filet)}
-#topbar::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--am-bandes);pointer-events:none}
+/* Bandes plus hautes (6 → 28 px visibles, demande du 11/12/2026), comme
+   l'auvent du Brand Book ; le titre descend d'autant pour ne pas être masqué. */
+:root{--am-bande-h:28px}
+#topbar::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(var(--safe-t) + var(--am-bande-h));background:var(--am-bandes);pointer-events:none}
+#topbar{padding-top:calc(var(--safe-t) + var(--am-bande-h) + 10px)}
+#offline.on ~ #app #topbar{padding-top:calc(var(--am-bande-h) + 10px)}
+#offline.on ~ #app #topbar::before{height:var(--am-bande-h)}
+
+/* Registre imprimé : même auvent en tête de la première page, puis le filet
+   pistacchio. Couleurs forcées à l'impression (sinon le navigateur les ôte). */
+#printview .pv-h::before{content:"";display:block;height:46px;margin-bottom:14px;
+  background:linear-gradient(#A7A37C,#A7A37C) 0 38px/100% 8px no-repeat,
+             repeating-linear-gradient(90deg,#fff 0 26px,#A7A37C 26px 52px) 0 0/100% 38px no-repeat;
+  border:.5pt solid #A7A37C;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #login::before{
   background:
     linear-gradient(var(--am-pistacchio),var(--am-pistacchio)) 0 calc(var(--safe-t) + 40px)/100% 8px no-repeat,
