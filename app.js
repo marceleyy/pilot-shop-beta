@@ -6077,13 +6077,7 @@ function modifierPeriode(per) {
              '<td>' + esc(t.nom) + '</td>' +
              '<td>' + esc(t.par) + '</td></tr>').join('')
            ).join('') +
-           '</tbody></table>' +
-           '<div style="font-size:9.5px">' +
-           nets.map(x => x.d.split('-').reverse().join('/') + ' : ' + x.n + '/' + x.total).join(' · ') +
-           '. Plan de nettoyage : ' +
-           NETTOYAGE.asynchrones.map(a => esc(a.nom) + ' (' + (a.type === 'jours-fixes'
-             ? a.jours.map(j => JOURS_SEMAINE[j].toLowerCase()).join(', ')
-             : 'tous les ' + a.intervalleJours + ' jours') + ')').join(' · ') + '.</div>'
+           '</tbody></table>'
          : '<div>Aucun enregistrement de nettoyage sur la période.</div>') +
    
        '<div class="pv-s">3. Traçabilité des lots ouverts</div>' +
