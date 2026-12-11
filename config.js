@@ -496,7 +496,7 @@ const FICHES = [
       'Prendre 1 L de crème liquide à 35 % de matière grasse, bien froide, sortie du frigo au dernier moment.',
       'Remplir un pot de sucre glace à ras, sans tasser.',
       'Verser la crème et le sucre glace dans un récipient propre, mélanger au fouet jusqu’à ce que le sucre soit dissous.',
-      'Vérifier la température de la machine à chantilly, entre 0 et +4 °C, et la contrôler à la sonde une fois par jour : jamais au-dessus de 7 °C.',
+      'Vérifier la température de la machine à chantilly, entre 0 et +4 °C, et la contrôler à la sonde au moins une fois par jour. L’audit tolère 7 °C au maximum ; l’application demande une action corrective dès 6 °C.',
       'Verser le mélange dans la cuve vide et propre : ne jamais ajouter un reste à une préparation neuve.',
       'Noter la date et l’heure de préparation sur l’étiquette, et saisir le lot de crème dans l’application.'
     ],
@@ -564,7 +564,7 @@ const FICHES = [
       'Jaune : extérieur des machines, plans hors aliments, inox.',
       'Bleue : zone client, tables, poubelles.',
       'Verte : allergènes uniquement, à usage unique (kit allergène).',
-      'Nouvelles lavettes à l’ouverture le lundi, le mercredi et le samedi ; à la fermeture, bain de Bactalim par couleur, et jetées le dimanche, le mardi et le vendredi.',
+      'Nouvelles lavettes à l’ouverture le lundi, le mercredi et le samedi ; à la fermeture, bain de Bactalim par couleur, et jetées le dimanche, le mardi et le vendredi. La verte, elle, se jette après chaque usage.',
       'TACT, les quatre facteurs d’un bon nettoyage : Temps de contact, Action mécanique (frotter), Chimie (bon produit, bon dosage), Température de l’eau.'
     ],
     securite: 'Éponges et grattoirs interdits. Gants pour le Bactalim. Ne jamais passer une lavette bleue sur un plan alimentaire.',
@@ -578,8 +578,7 @@ const FICHES = [
       'Cornet Piccolo : 130 g, 4 spatules, 30 s maximum.',
       'Cornet Classico : 176 g, 5 spatules, 40 s maximum.',
       'Cornet Grande : 246 g, 6 spatules, 45 s maximum.',
-      'Pots : 85 g (10 s), 137 g (20 s), 168 g (20 s), 226 g (20 s), 283 g (40 s). La glace dépasse le bord d’une phalange.',
-      'Se peser régulièrement sur la balance du comptoir pour garder la main.'
+      'Pots : 85 g (10 s), 137 g (20 s), 168 g (20 s), 226 g (20 s), 283 g (40 s). La glace dépasse le bord d’une phalange.'
     ],
     securite: 'À l’audit : au moins 2 pesées sur 3 dans les ±5 g ; un cornet à plus de 15 g d’écart est éliminatoire.',
     validite: 'Procédure permanente'
@@ -589,11 +588,11 @@ const FICHES = [
     resume: 'La durée de vie démarre à la sortie du −20, jour de sortie compté.',
     etapes: [
       'Cookies : décongélation 2 h à 0/+4 °C, puis 7 jours sur présentoir (jour à l’ambiant, nuit au froid).',
-      'Cakes : décongélation 3 h à 0/+4 °C, puis 6 jours au froid, 5 jours jour/nuit, 4 jours toujours à l’ambiant.',
+      'Cakes : décongélation 3 h à 0/+4 °C, puis 6 jours au froid, 5 jours jour/nuit, 4 jours toujours à l’ambiant (moins de 20 °C).',
       'Tartes : décongélation 12 h à 0/+4 °C, puis 5 jours jour/nuit, 48 h à l’ambiant.',
       'Tiramisu individuels : décongélation 12 h à 0/+4 °C, 5 jours au total décongélation comprise.',
       'Au transfert : noter le numéro de lot, la date et l’heure de sortie dans l’application, et étiqueter chaque emballage avec sa DLC.',
-      'À chaque fermeture : cookies, cakes et coulis retournent au frigo positif.'
+      'À chaque fermeture : cookies, cakes, tartes et coulis retournent au frigo positif. Sans ce passage au froid la nuit, les durées tombent à celles de l’ambiant.'
     ],
     securite: 'Ne jamais recongeler un produit décongelé. Premier sorti, premier vendu.',
     validite: 'Procédure permanente'
@@ -603,13 +602,12 @@ const FICHES = [
     resume: 'Milkshake : 150 ml de lait et 2 × 80 g de glace. Affogato : 80 g et un expresso.',
     etapes: [
       'Milkshake : 150 ml de lait entier et 2 boules de 80 g dans le bol, mixer 40 s.',
-      'Gourmand : chantilly, 15 g de coulis, croquants et wafer sur le dessus.',
+      'Gourmand : chantilly, 15 g de coulis, croquants et wafer.',
       'Vegan : lait d’avoine et sorbets uniquement, sans wafer.',
       'Sorbet drink : 150 ml d’eau à la place du lait.',
-      'Affogato caffè : 80 g de glace dans le petit gobelet, un expresso de 40 ml versé devant le client.',
-      'Rincer le bol du mixeur aussitôt après usage.'
+      'Affogato caffè : 80 g de glace dans le petit gobelet, un expresso de 40 ml.',
     ],
-    securite: 'Allergènes : lait, et ceux des parfums et du wafer (lait, œufs). Toujours vérifier la page Allergènes.',
+    securite: 'Allergènes : lait, ceux des parfums, le wafer (gluten, lait, œufs) et les croquants noisette (fruits à coque). Toujours vérifier la page Allergènes avant de servir.',
     validite: 'À la commande, jamais à l’avance.'
   },
   {
@@ -649,7 +647,7 @@ const FICHES = [
       'Poser le gobelet sous la tête : expresso pour un simple ou un déca, petit pour un double ou un allongé.',
       'Insérer la capsule : simple pour l’expresso et l’allongé, double pour le double, déca pour le déca.',
       'Lancer la touche courte (environ 40 ml) ; pour un double, environ 80 ml.',
-      'Allongé : verser d’abord l’eau chaude (environ 80 ml), puis couler le café dessus pour garder la crema.',
+      'Allongé : verser d’abord l’eau chaude dans le gobelet, puis couler le café dessus.',
       'Éjecter la capsule, servir avec une bûchette de sucre et une serviette.'
     ],
     securite: 'Gobelet brûlant : le tenir par la bague. Vider le bac à capsules et l’égouttoir chaque soir.',
@@ -1590,6 +1588,9 @@ const CHECKLISTS = {
          l'action a réellement eu lieu dans son écran. */
       { id:'f13', t:'Compter le fond de caisse et clôturer la journée', lien:'caisse', obligatoire:true },
       { id:'f14', t:'Relever les températures des frigos', lien:'temp', obligatoire:true },
+      /* Ajoutée le 11/12/2026 : check-list officielle de fermeture. C'est ce
+         passage au froid chaque nuit qui donne 5 j aux cakes (DLC_RULES). */
+      { id:'f17', t:'Remettre cakes, cookies, tartes et coulis au frigo positif' },
       { id:'f15', t:'Éteindre la lumière' },
       /* Saison froide seulement : la machine ne tourne pas l'été. */
       { id:'f16', t:'Nettoyer la machine à chocolat chaud', mois:[10,11,12,1,2,3] }
