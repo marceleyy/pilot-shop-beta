@@ -5988,7 +5988,8 @@ function modifierPeriode(per) {
        regles[regle] = 1;
        const jours = retrait ? joursEntre(v.ouv, retrait).length
                    : etat === 'En cours d’utilisation' ? joursEntre(v.ouv, fin).length : 0;
-       out.push({ nom: nom, lot: v.lot, ouv: v.ouv, par: v.par, retraitTxt: retraitTxt,
+       out.push({ cle: b.cle, type: type, famille: v.famille || null,
+                  nom: nom, lot: v.lot, ouv: v.ouv, par: v.par, retraitTxt: retraitTxt,
                   etat: etat, jours: jours, alerte: alerte, c: c });
      });
      out.sort((a, b) => a.ouv.localeCompare(b.ouv) || a.nom.localeCompare(b.nom, 'fr'));
@@ -6082,12 +6083,20 @@ function modifierPeriode(per) {
    
        '<div class="pv-s">3. Traçabilité des lots ouverts</div>' +
        (fifo.length
-         ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Retiré le</th><th>État</th><th>Par</th></tr></thead><tbody>' +
-           fifo.map(f => '<tr class="pv-lot ' + f.c + '"' + (f.alerte ? ' style="font-weight:700"' : '') + '><td>' + esc(f.nom) + '</td><td>' + esc(f.lot) + '</td>' +
-             '<td>' + f.ouv.split('-').reverse().join('/') + '</td>' +
-             '<td>' + esc(f.retraitTxt) + '</td>' +
-             '<td>' + esc(f.etat) + '</td>' +
-             '<td>' + esc(f.par || '—') + '</td></tr>').join('') + '</tbody></table>' +
+         /* Deux tableaux séparés, comme les deux colonnes du Frigo : les
+            produits conservés au froid, puis les produits du sec (même partage,
+            fifoEstSec). */
+         ? [[false, 'Produits du froid'], [true, 'Produits du sec']].map(g => {
+             const l = fifo.filter(f => fifoEstSec(f) === g[0]);
+             return '<div class="pv-sous">' + g[1] + '</div>' + (l.length
+               ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Retiré le</th><th>État</th><th>Par</th></tr></thead><tbody>' +
+                 l.map(f => '<tr class="pv-lot ' + f.c + '"' + (f.alerte ? ' style="font-weight:700"' : '') + '><td>' + esc(f.nom) + '</td><td>' + esc(f.lot) + '</td>' +
+                   '<td>' + f.ouv.split('-').reverse().join('/') + '</td>' +
+                   '<td>' + esc(f.retraitTxt) + '</td>' +
+                   '<td>' + esc(f.etat) + '</td>' +
+                   '<td>' + esc(f.par || '—') + '</td></tr>').join('') + '</tbody></table>'
+               : '<div>Aucun produit ouvert sur la période.</div>');
+           }).join('') +
            '<div style="font-size:9.5px">' +
            'Bande de couleur : vert en cours d’utilisation, gris terminé, orange retrait non scanné, rouge DLC dépassée. ' +
            'Durées de vie après ouverture : ' + esc(fifo.dlc) + '.</div>'
