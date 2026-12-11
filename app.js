@@ -5913,6 +5913,85 @@ function modifierPeriode(per) {
      $('#bg').onclick = async () => { closeSheet(); toast('Préparation du registre…'); await genererRegistre(jours); };
    }
    
+   /* Lots ouverts du registre imprimé : une ligne par bac (clé + lot + date
+      d'ouverture), lue directement dans « lots:<mois> ». calculFIFO, appelé
+      pour chaque mois, relit aussi le mois précédent : un lot sortait deux
+      fois. Le contrôleur veut savoir quand le bac a été RETIRÉ, pas sa date
+      limite théorique :
+      - marqué fini ou jeté : date de retrait = date de la marque ;
+      - retiré sans date (régularisation, « retraitNonSaisi ») : dit tel quel ;
+      - non marqué mais remplacé par un bac du même produit ouvert plus tard :
+        « retrait non scanné », retiré au plus tard à l'ouverture du suivant ;
+      - sinon : en cours d'utilisation, ou DLC dépassée si c'est le cas.
+      Durée : jours calendaires, jour d'ouverture compris. */
+   async function lotsRegistre(moisReg, debut, fin) {
+     const moisLus = [moisPrecedent(moisReg[0])].concat(moisReg);
+     const recs = await Promise.all(moisLus.map(m => DB.get('lots:' + m, {})));
+     const bacs = [], vus = {};
+     moisLus.forEach((m, i) => Object.keys(recs[i] || {}).forEach(cle => {
+       const v = recs[i][cle];
+       if (!v || !v.lot || !v.ouv) return;
+       const id = cle + '|' + v.lot + '|' + v.ouv;
+       if (vus[id]) { if (!vus[id].v.jete && v.jete) vus[id].v = v; return; }
+       bacs.push(vus[id] = { cle: cle, v: v });
+     }));
+     /* Ancienne entrée « a_<règle> » sans saveur, remplacée par une ouverture
+        plus récente « a_<règle>|<saveur> » : écartée, comme dans calculFIFO. */
+     const actifs = bacs.filter(b => !(b.cle.indexOf('a_') === 0 && b.cle.indexOf('|') < 0 &&
+       bacs.some(x => x.cle.indexOf(b.cle + '|') === 0 && String(x.v.at || '') >= String(b.v.at || ''))));
+     const nomDe = cle => {
+       if (cle.indexOf('g_') === 0) return cle.slice(2);
+       const [rg, saveur] = cle.slice(2).split('|');
+       return (DLC_RULES[rg] || DLC_RULES.defaut).label + (saveur ? ' · ' + saveur : '');
+     };
+     const out = [], regles = {};
+     /* Fin de période : l'heure d'édition si la période finit aujourd'hui. */
+     const finMs = Math.min(Date.now(), new Date(fin + 'T23:59:59').getTime());
+     actifs.forEach(b => {
+       const v = b.v, type = b.cle.slice(0, 1), nom = nomDe(b.cle);
+       /* Règle prise dans la clé « a_<règle>|… » : chercher dans le nom avec
+          la saveur donnait « Toppings · Caramel cookie » → règle cookie. */
+       const rg = b.cle.slice(2).split('|')[0];
+       const regle = type === 'a' && DLC_RULES[rg] ? rg : regleDLC(nom, type);
+       const limiteMs = new Date(v.ouv + 'T08:00:00').getTime() + DLC_RULES[regle].h * 3600e3;
+       const limite = isoOf(new Date(limiteMs));
+       const marque = v.jete && (!v.jeteLot || v.jeteLot === v.lot) && (!v.at || v.at <= v.jete);
+       const suivant = actifs.filter(x => x.cle === b.cle && x.v.ouv > v.ouv)
+         .map(x => x.v.ouv).sort()[0] || null;
+       /* c : couleur de la bande, comme sur le Frigo (vert en cours, gris
+          retiré, orange à compléter, rouge DLC dépassée). */
+       let retrait = null, retraitTxt = '—', etat, alerte = false, borne, c = 'gris';
+       if (marque && v.retraitNonSaisi) {
+         retraitTxt = 'Date non saisie'; etat = 'Retiré'; borne = isoOf(new Date(v.jete));
+       } else if (marque) {
+         retrait = isoOf(new Date(v.jete)); retraitTxt = fmtD(retrait); borne = retrait;
+         etat = v.fini === false ? 'Jeté (perte)' : 'Retiré';
+       } else if (suivant && suivant <= limite) {
+         /* Remplacé par un bac du même produit avant sa date limite : retiré
+           ce jour-là (le scan d'un nouveau mois ne marque pas l'ancien). */
+         retrait = suivant; retraitTxt = fmtD(suivant); etat = 'Retiré (remplacé)'; borne = suivant;
+       } else if (suivant) {
+         retraitTxt = 'Au plus tard le ' + fmtD(suivant) + ' (limite ' + fmtD(limite) + ')';
+         etat = 'Retrait non scanné'; borne = suivant; alerte = true; c = 'orange';
+       } else if (limiteMs < finMs) {
+         retraitTxt = 'Limite ' + fmtD(limite); etat = 'DLC dépassée, à vérifier'; borne = fin; alerte = true; c = 'rouge';
+       } else {
+         etat = 'En cours d’utilisation'; borne = fin; c = 'vert';
+       }
+       if (v.ouv > fin || borne < debut) return;
+       regles[regle] = 1;
+       const jours = retrait ? joursEntre(v.ouv, retrait).length
+                   : etat === 'En cours d’utilisation' ? joursEntre(v.ouv, fin).length : 0;
+       out.push({ nom: nom, lot: v.lot, ouv: v.ouv, par: v.par, retraitTxt: retraitTxt,
+                  etat: etat, jours: jours, alerte: alerte, c: c });
+     });
+     out.sort((a, b) => a.ouv.localeCompare(b.ouv) || a.nom.localeCompare(b.nom, 'fr'));
+     /* Durées de vie des produits présents, tirées de DLC_RULES. */
+     out.dlc = Object.keys(regles).map(r => DLC_RULES[r].label + ' ' +
+       (DLC_RULES[r].h < 72 ? DLC_RULES[r].h + ' h' : Math.round(DLC_RULES[r].h / 24) + ' jours')).join(' · ');
+     return out;
+   }
+
    async function genererRegistre(jours) {
      const fin = today(), debut = addD(fin, -(jours - 1));
      const temps = [], nets = [];
@@ -5954,13 +6033,11 @@ function modifierPeriode(per) {
      /* Tous les mois couverts : un registre imprimé le 2 oubliait les lots
         ouverts fin du mois précédent, encore en vitrine. */
      const moisReg = joursEntre(debut, fin).map(monthKey).filter((m, i, a) => a.indexOf(m) === i);
-     const fifo = [].concat(...(await Promise.all(moisReg.map(calculFIFO))))
-       .filter(f => f.ouv >= debut || f.limite >= debut)   // encore en vitrine sur la période
-       .sort((a, b) => a.resteH - b.resteH);
+     const fifo = await lotsRegistre(moisReg, debut, fin);
      const per = await periodeCourante();
    
      $('#printview').innerHTML =
-       '<div class="pv-h"><h1>Registre sanitaire · ' + esc(APP.nom) + '</h1>' +
+       '<div class="pv-h"><h1>Registre de traçabilité · ' + esc(APP.nom) + '</h1>' +
        '<div>' + esc(APP.site) + ' · du ' + fmtD(debut) + ' au ' + fmtD(fin) +
        ' · période de gestion : ' + esc(libellePeriode(per)) +
        '<br>Édité le ' + new Date().toLocaleString(APP.locale) + ' par ' + esc(STATE.user.prenom) + '</div></div>' +
@@ -6006,20 +6083,23 @@ function modifierPeriode(per) {
    
        '<div class="pv-s">3. Traçabilité des lots ouverts</div>' +
        (fifo.length
-         ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Durée de vie</th><th>Limite</th><th>État</th><th>Par</th></tr></thead><tbody>' +
-           fifo.map(f => '<tr><td>' + esc(f.nom) + '</td><td>' + esc(f.lot) + '</td>' +
-             '<td>' + f.ouv.split('-').reverse().join('/') + '</td>' +
-             '<td>' + (f.heures < 72 ? f.heures + ' h' : Math.round(f.heures / 24) + ' j') + '</td>' +
-             '<td>' + f.limite.split('-').reverse().join('/') + '</td>' +
-             '<td>' + (f.c === 'rouge' ? 'DÉPASSÉE' : f.c === 'orange' ? 'À consommer' : 'Conforme') + '</td>' +
-             '<td>' + esc(f.par || '—') + '</td></tr>').join('') + '</tbody></table>'
+         ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Retiré le</th><th>Durée</th><th>État</th><th>Par</th></tr></thead><tbody>' +
+           fifo.map(f => '<tr class="pv-lot ' + f.c + '"' + (f.alerte ? ' style="font-weight:700"' : '') + '><td>' + esc(f.nom) + '</td><td>' + esc(f.lot) + '</td>' +
+             '<td>' + fmtD(f.ouv) + '</td>' +
+             '<td>' + esc(f.retraitTxt) + '</td>' +
+             '<td>' + (f.jours ? f.jours + ' ' + accord(f.jours, 'jour') : '—') + '</td>' +
+             '<td>' + esc(f.etat) + '</td>' +
+             '<td>' + esc(f.par || '—') + '</td></tr>').join('') + '</tbody></table>' +
+           '<div style="font-size:9.5px">Durée comptée en jours, jour d’ouverture compris (ouvert et retiré le même jour = 1 jour). ' +
+           'Bande de couleur : vert en cours d’utilisation, gris retiré, orange retrait non scanné, rouge DLC dépassée. ' +
+           'Durées de vie après ouverture : ' + esc(fifo.dlc) + '.</div>'
          : '<div>Aucun lot ouvert enregistré sur la période.</div>') +
    
        '<div class="sign">Document généré à partir de saisies horodatées et nominatives du système ' + esc(APP.nom) +
        '. Chaque validation est associée au compte de la personne connectée.<br><br>' +
        'Nom du responsable : ____________________  Signature : ____________________  Date : ____ / ____ / ________</div>';
    
-     await feed('ok', STATE.user.prenom + ' a édité le registre sanitaire sur ' + jours + ' jours');
+     await feed('ok', STATE.user.prenom + ' a édité le registre de traçabilité sur ' + jours + ' jours');
      setTimeout(() => window.print(), 200);
    }
    
