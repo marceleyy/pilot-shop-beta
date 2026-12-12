@@ -487,9 +487,8 @@ const FICHES = [
     validite: 'Traçabilité dans le registre nettoyage.'
   },
   {
-    /* Recette donnée par la boutique (19/11) : 1 L de crème + un pot de sucre
-       glace à ras, mélangés. Les règles de conservation de l'ancienne fiche
-       (0 à +4 °C, 48 h, pas de reste mêlé à du neuf) sont gardées. */
+    /* Recette d'abord donnée par la boutique (19/11, pot de sucre glace à
+       ras), remplacée le 12/12/2026 par la recette officielle. */
     id: 'f03', cat: 'Produit', titre: 'Chantilly : recette et conservation', icone: '🥛', duree: '5 min',
     /* 12/12/2026 : l'utilisateur choisit la recette officielle (formation
        interne) : 55 g de sucre glace par litre, au lieu du pot à ras. */
@@ -499,8 +498,8 @@ const FICHES = [
       'Peser 55 g de sucre glace sur la balance.',
       'Verser la crème et le sucre glace dans un récipient propre, mélanger au fouet jusqu’à ce que le sucre soit dissous.',
       'Vérifier la température de la machine à chantilly, entre 0 et +4 °C, et la contrôler à la sonde au moins une fois par jour. L’audit tolère 7 °C au maximum ; l’application demande une action corrective dès 6 °C.',
-      'Verser le mélange dans la cuve vide et propre : ne jamais ajouter un reste à une préparation neuve.',
-      'Noter la date et l’heure de préparation sur l’étiquette, et saisir le lot de crème dans l’application. Si l’on complète la cuve sans avoir nettoyé la machine, la DLC reste celle du premier mélange après le dernier nettoyage.'
+      'Après un nettoyage, verser le mélange dans la cuve vide et propre. Si l’on complète la cuve sans avoir nettoyé la machine, la DLC reste celle du premier mélange après le dernier nettoyage.',
+      'Noter la date et l’heure de préparation et la date du dernier nettoyage de la machine, et saisir dans l’application le numéro de lot et la DLC de la brique de crème.'
     ],
     securite: 'Au-delà de 48 h, jeter et enregistrer la perte. Allergène : lait.',
     validite: '48 heures'
