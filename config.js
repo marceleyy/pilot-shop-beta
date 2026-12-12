@@ -336,6 +336,7 @@ const NETTOYAGE = {
       type: 'jours-fixes',
       jours: [2, 5, 7],                    // mardi, vendredi, dimanche
       phase: 'fermeture',
+      modele: true,
       consigne: 'Machine à 60 °C, séchage complet avant remise en service. Lavettes rouges pour les sanitaires uniquement.',
       alerteSiRate: true
     },
@@ -346,8 +347,43 @@ const NETTOYAGE = {
       type: 'intervalle',
       intervalleJours: 5,                  // tous les 5 jours, glissant
       phase: 'fermeture',
+      modele: true,
       consigne: 'Vider, laver à l’eau chaude savonneuse, désinfecter au Bactalim 1 %, rincer, sécher tête en bas.',
       alerteSiRate: true
+    },
+    /* Modèles du plan de nettoyage officiel (formation), ajoutés le 12/12/2026.
+       modele:true = proposé, rappelé dans Ma journée seulement une fois activé
+       par le manager (Réglages › Tâches à rythme propre). */
+    {
+      id: 'lavettes_neuves',
+      nom: 'Lavettes neuves rose, jaune et bleue',
+      icone: '🧽',
+      type: 'jours-fixes',
+      jours: [1, 3, 6],                    // lundi, mercredi, samedi
+      phase: 'ouverture',
+      modele: true,
+      sansPhoto: true,
+      consigne: 'Une lavette neuve par couleur : rose pour les ustensiles, jaune pour les surfaces, bleue pour les vitres.'
+    },
+    {
+      id: 'gaufrier_froid',
+      nom: 'Gaufrier, nettoyage mensuel à froid',
+      icone: '🧇',
+      type: 'intervalle',
+      intervalleJours: 30,
+      phase: 'fermeture',
+      modele: true,
+      consigne: 'Appareil froid et débranché : démonter, fers 10 min dans l’eau, brosser, rincer, sécher.'
+    },
+    {
+      id: 'compresseur',
+      nom: 'Compresseurs des frigos, nettoyage annuel',
+      icone: '🧊',
+      type: 'intervalle',
+      intervalleJours: 365,
+      phase: 'fermeture',
+      modele: true,
+      consigne: 'Dépoussiérer les grilles et le condenseur des groupes froids.'
     }
   ],
 
@@ -1590,7 +1626,6 @@ const CHECKLISTS = {
       { id:'o07', t:'Nettoyer les ustensiles dans le bac en inox' },
       { id:'o23', t:'Nettoyer le stoppeur, le store, les portes et les tablettes de livraison', option:true },
       { id:'o25', t:'Désinfecter le plan de travail au Bactalim (5 min)', minuteur:300, option:true },
-      { id:'o17', t:'Mettre des lavettes neuves rose, jaune et bleue', jours:[1,3,6], sansPhoto:true, option:true },
       { id:'o20', t:'Rincer l’Aeroccino, la machine à frappé et leurs ustensiles', option:true },
       { id:'o08', t:'Allumer la crêpière et le gaufrier' },
       { id:'o21', t:'Contrôler la chantilly de la veille (DLC 2 jours)', option:true },
@@ -1661,6 +1696,15 @@ const CHECKLISTS = {
     ]}
   ]
 };
+
+/* Fiche f15 : temps de décongélation à 0/+4 °C. Minuteurs de Ma journée,
+   activés ou non par le manager (Réglages). */
+const DECONGELATION = [
+  { id:'cookie',   nom:'Cookies',  h:2 },
+  { id:'cake',     nom:'Cakes',    h:3 },
+  { id:'tarte',    nom:'Tartes',   h:12 },
+  { id:'tiramisu', nom:'Tiramisu', h:12 }
+];
 
 /* Horaires — modifiables depuis le back-office */
 const HORAIRES_DEF = {
