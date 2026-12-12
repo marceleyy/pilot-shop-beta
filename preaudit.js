@@ -414,14 +414,18 @@ async function controlesPreAudit(fin, nbJours, finDue) {
   add('secu', 'autocontrole', 'Pré-audit enregistré depuis moins d’un mois',
     dernierPA && agePA <= 31 ? 'ok' : 'warn',
     dernierPA ? 'Dernier enregistré le ' + fmtDC(dernierPA) + (agePA > 31 ? ' : en refaire un' : '')
-      : 'Aucun pré-audit enregistré : en enregistrer un chaque mois', 'preaudit');
+      : 'Aucun pré-audit enregistré : en enregistrer un chaque mois', '');
   if (taches) {
-    const actions = taches.filter(t => t.categorie === 'audit');
+    /* Seules les actions dues comptent : une action réalisée, ou dont
+       l'échéance est passée. Une action tout juste demandée, ou relancée
+       pour plus tard, ne fait pas baisser le taux. */
+    const actions = taches.filter(t => t.categorie === 'audit' &&
+      (t.statut === 'realisee' || (t.echeance && t.echeance <= fin)));
     const closes = actions.filter(t => t.statut === 'realisee').length;
     const taux = actions.length ? closes / actions.length : null;
     add('secu', 'plan-actions', 'Actions d’audit clôturées (75 % au moins)',
       taux === null ? 'n' : taux >= 0.75 ? 'ok' : taux >= 0.5 ? 'warn' : 'bad',
-      taux === null ? 'Aucune action d’audit enregistrée'
+      taux === null ? 'Aucune action d’audit due'
         : closes + ' ' + accord(closes, 'action clôturée', 'actions clôturées') + ' sur ' + actions.length +
           ' (' + Math.round(taux * 100) + ' %)', 'taches');
   }
@@ -535,6 +539,9 @@ async function enregistrerPreAuditSansVerrou() {
   await publierDernierPreAudit();
   await feed('ok', STATE.user.prenom + ' a enregistré le pré-audit : ' + paScoreTxt(s.global));
   toast('Pré-audit enregistré : ' + paScoreTxt(s.global));
+  /* Le contrôle « autocontrôle » dépend de cet enregistrement : le cache
+     calculé juste avant le disait encore absent. */
+  _paCache = null;
   paRedessiner();
 }
 
