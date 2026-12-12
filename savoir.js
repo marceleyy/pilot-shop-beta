@@ -1,0 +1,510 @@
+/* =============================================================================
+   PILOT-SHOP — savoir.js
+   La loupe : une recherche toujours à portée de main, en haut de chaque écran,
+   dans la base de connaissances de la boutique (procédures, DLC, recettes,
+   allergènes, check-lists) et dans les fiches de la Bibliothèque.
+
+   Pas d'IA ici : la loupe cherche et montre le passage avec sa source. Elle ne
+   répond jamais de mémoire ; si rien ne correspond, elle le dit.
+
+   La base n'est PAS dans le code : le dépôt est public, et les supports de
+   formation ne doivent pas l'être. Chaque entrée est un document
+   « savoir:<id> » de la boutique, lu derrière la session de l'appareil, et
+   gardé en local pour chercher hors ligne. Le manager ajoute, modifie ou
+   importe des entrées (texte collé ou fichier .md / .txt découpé par titres).
+
+   Entrée : { id, titre, categorie, texte, source, par, at, supprimee? }
+   Questions restées sans réponse : « savoirmq:<jour> » { questions:[{q, at}] },
+   sans nom ni prénom, effacées après 30 jours. Elles montrent au manager ce
+   qui manque dans la base.
+
+   Chargé après app.js (ROUTES, PAGES, MENU_PLUS, DB, showSheet…).
+   ============================================================================= */
+
+'use strict';
+
+ROUTES.push(['savoir:', 'reglages'], ['savoirmq:', 'reglages']);
+PAGES.savoir = { titre:'Base de connaissances', sous:'Ce que la loupe sait retrouver' };
+if (MENU_PLUS.manager.indexOf('savoir') < 0) MENU_PLUS.manager.push('savoir');
+TRACES.loupe = 'M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4.2-4.2';
+
+const SAVOIR = {
+  prefixe: 'savoir:',
+  prefixeMq: 'savoirmq:',
+  resultats: 12,
+  joursMq: 30,
+  texteMax: 20000,
+  suggestions: ['DLC cake', 'kit allergène', 'Bactalim', 'chantilly', 'poids Classico', 'température livraison'],
+  /* Mots qui ne disent rien de ce qu'on cherche. « dlc », « 0 », « 4 » restent. */
+  vides: ('le la les l un une des du de d au aux a et ou en dans sur pour par avec sans ' +
+    'est sont ce cet cette ces se sa son ses mon ma mes ton ta tes on il elle je tu nous vous ' +
+    'que qui quoi quel quelle quels quelles comment combien quand faut doit dois peut ' +
+    'y ne pas plus c j qu s t n m').split(' ')
+};
+
+const svCle = id => SAVOIR.prefixe + id;
+const svEstManager = () => !!(STATE.user && STATE.user.role === 'manager');
+
+/* Minuscules, sans accents, sans ponctuation : « Crêpes » et « crepe » se
+   trouvent. Les pluriels simples aussi (« cakes » → « cake »). */
+function svNorm(s) {
+  return String(s == null ? '' : s).toLowerCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/œ/g, 'oe').replace(/æ/g, 'ae')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+const svRacine = m => (m.length > 3 && /[sx]$/.test(m) ? m.slice(0, -1) : m);
+function svMots(s) {
+  return svNorm(s).split(' ').filter(m => m && SAVOIR.vides.indexOf(m) < 0).map(svRacine);
+}
+
+/* ---------------------------------------------------------------------------
+   Lecture de la base
+   ------------------------------------------------------------------------ */
+async function lireSavoir() {
+  const cles = (await DB.list(SAVOIR.prefixe)).filter(k => k.indexOf(SAVOIR.prefixe) === 0);
+  DB.prelire(cles);
+  const l = await Promise.all(cles.map(k => DB.get(k, null)));
+  return l.filter(e => e && e.id && e.titre && !e.supprimee);
+}
+
+/* Les fiches de la Bibliothèque (config.js) entrent dans la recherche telles
+   quelles : rien à recopier, et une fiche corrigée l'est aussi dans la loupe. */
+function svFiches() {
+  return (typeof FICHES === 'undefined' ? [] : FICHES).map(f => ({
+    id: 'fiche-' + f.id, fiche: f.id, titre: f.titre,
+    categorie: 'Bibliothèque · ' + f.cat, source: 'Fiche de la Bibliothèque',
+    texte: [f.resume].concat(f.etapes || [],
+      f.securite ? ['Sécurité : ' + f.securite] : [],
+      f.validite ? ['Validité : ' + f.validite] : []).filter(Boolean).join('\n')
+  }));
+}
+
+/* Index préparé une fois par ouverture de la loupe. */
+function svIndexer(docs) {
+  return docs.map(d => ({
+    d: d,
+    t: svMots(d.titre),
+    c: svMots((d.categorie || '') + ' ' + (d.source || '')),
+    x: svMots(d.texte)
+  }));
+}
+
+/* Un mot cherché de 3 lettres ou plus trouve aussi le début d'un mot
+   (« allerg » → « allergene ») ; plus court, il doit être exact (« 4 », « dlc »). */
+const svTouche = (m, mots) => mots.some(w => w === m || (m.length >= 3 && w.indexOf(m) === 0));
+const svCompte = (m, mots) => mots.reduce((n, w) => n + (w === m || (m.length >= 3 && w.indexOf(m) === 0) ? 1 : 0), 0);
+
+function svChercher(index, q) {
+  const mots = svMots(q).filter((m, i, a) => a.indexOf(m) === i);
+  if (!mots.length) return { mots:[], liste:[] };
+  /* Au moins la moitié des mots : « combien de temps tiramisu » trouve le
+     tiramisu même si « temps » n'est pas écrit. Le tri met en tête ce qui
+     contient le plus de mots cherchés. */
+  const exige = Math.max(1, Math.ceil(mots.length / 2));
+  /* Un mot rare pèse plus qu'un mot courant : dans « combien de temps
+     tiramisu », c'est « tiramisu » qui compte, pas « temps ». */
+  const touche = (m, e) => svTouche(m, e.t) || svTouche(m, e.c) || svTouche(m, e.x);
+  const poids = {};
+  mots.forEach(m => {
+    const df = index.reduce((n, e) => n + (touche(m, e) ? 1 : 0), 0);
+    poids[m] = Math.log(1 + index.length / (1 + df));
+  });
+  const liste = [];
+  index.forEach(e => {
+    let trouves = 0, couverture = 0, score = 0;
+    mots.forEach(m => {
+      const dansT = svTouche(m, e.t), dansC = svTouche(m, e.c), nX = Math.min(3, svCompte(m, e.x));
+      if (dansT || dansC || nX) { trouves++; couverture += poids[m]; }
+      score += poids[m] * ((dansT ? 6 : 0) + (dansC ? 2 : 0) + nX);
+    });
+    if (trouves >= exige) liste.push({ d:e.d, couverture:couverture, score:score });
+  });
+  /* Le score compte d'abord le titre : « DLC cake au frais » met la fiche
+     Cakes avant une entrée qui contient « frais » dans son texte. */
+  liste.sort((a, b) => (b.score - a.score) || (b.couverture - a.couverture) ||
+    String(a.d.titre).localeCompare(String(b.d.titre), 'fr'));
+  return { mots:mots, liste:liste.slice(0, SAVOIR.resultats) };
+}
+
+/* Texte échappé, mots cherchés surlignés. On découpe le texte d'origine en
+   mots et on compare chaque mot normalisé : le surlignage tombe juste même
+   avec les accents. */
+function svSurligner(texte, mots) {
+  return String(texte || '').split(/(\s+)/).map(bout => {
+    if (!bout.trim()) return esc(bout);
+    const n = svNorm(bout).split(' ').filter(Boolean).map(svRacine);
+    const touche = mots.length && n.some(w => mots.some(m => w === m || (m.length >= 3 && w.indexOf(m) === 0)));
+    return touche ? '<mark>' + esc(bout) + '</mark>' : esc(bout);
+  }).join('');
+}
+
+/* Extrait autour du premier mot trouvé dans le texte. */
+function svExtrait(texte, mots) {
+  const brut = String(texte || '').replace(/\s+/g, ' ').trim();
+  const w = brut.split(' ');
+  let i = w.findIndex(x => {
+    const n = svNorm(x).split(' ').filter(Boolean).map(svRacine);
+    return n.some(y => mots.some(m => y === m || (m.length >= 3 && y.indexOf(m) === 0)));
+  });
+  if (i < 0) i = 0;
+  const debut = Math.max(0, i - 8), fin = Math.min(w.length, debut + 30);
+  return (debut > 0 ? '… ' : '') + svSurligner(w.slice(debut, fin).join(' '), mots) + (fin < w.length ? ' …' : '');
+}
+
+/* ---------------------------------------------------------------------------
+   Questions sans réponse : anonymes, une liste par jour, 30 jours.
+   ------------------------------------------------------------------------ */
+const _svDejaNote = {};
+async function svNoterManque(q) {
+  const t = String(q || '').trim().slice(0, 120);
+  if (t.length < 3 || _svDejaNote[svNorm(t)]) return;
+  _svDejaNote[svNorm(t)] = 1;
+  try { await DB.patch(SAVOIR.prefixeMq + today(), {}, { questions:[{ q:t, at:nowISO() }] }); }
+  catch (e) { /* une question non notée n'empêche rien */ }
+}
+
+async function svLireManques() {
+  const cles = (await DB.list(SAVOIR.prefixeMq)).filter(k => k.indexOf(SAVOIR.prefixeMq) === 0);
+  const limite = addD(today(), -SAVOIR.joursMq);
+  const vieilles = cles.filter(k => k.slice(SAVOIR.prefixeMq.length) < limite);
+  /* Le ménage se fait à la lecture par un manager : rien ne garde plus de 30 jours. */
+  if (svEstManager()) vieilles.forEach(k => DB.del(k));
+  const gardees = cles.filter(k => vieilles.indexOf(k) < 0);
+  DB.prelire(gardees);
+  const docs = await Promise.all(gardees.map(k => DB.get(k, null)));
+  const vus = {}, out = [];
+  docs.forEach(d => (d && d.questions || []).forEach(x => {
+    const n = svNorm(x.q);
+    if (!n) return;
+    if (vus[n]) { vus[n].n++; return; }
+    vus[n] = { q:x.q, n:1, at:x.at };
+    out.push(vus[n]);
+  }));
+  return out.sort((a, b) => (b.n - a.n) || String(b.at).localeCompare(String(a.at)));
+}
+
+/* ---------------------------------------------------------------------------
+   La loupe
+   ------------------------------------------------------------------------ */
+let _svIndex = null;
+
+async function ouvrirLoupe(qInitiale) {
+  let q = qInitiale || '';
+  showSheet(
+    '<h2 id="sheet-titre">Loupe</h2>' +
+    '<p class="sub">Procédures, DLC, recettes, allergènes et fiches de la boutique.</p>' +
+    '<div class="champ"><input type="search" id="sv-q" data-autofocus enterkeyhint="search" ' +
+    'autocomplete="off" aria-label="Que cherchez-vous ?" placeholder="Ex. DLC cake au frais" value="' + esc(q) + '"></div>' +
+    '<div id="sv-res" aria-live="polite"><div class="vide">Un instant…</div></div>' +
+    '<div class="actions"><button class="btn clair" data-fermer>Fermer</button></div>');
+  /* Fiches tout de suite, base de la boutique dès qu'elle est lue. */
+  const fiches = svFiches();
+  if (!_svIndex) _svIndex = svIndexer(fiches);
+  let derniere = null;
+  const afficher = () => {
+    const zone = $('#sv-res');
+    if (!zone) return;
+    q = $('#sv-q') ? $('#sv-q').value : q;
+    if (!svMots(q).length) {
+      zone.innerHTML =
+        '<div class="entete"><h3>Exemples</h3></div><div class="chips">' +
+        SAVOIR.suggestions.map(s => '<button type="button" class="chip" data-sv-s="' + esc(s) + '">' + esc(s) + '</button>').join('') +
+        '</div>';
+      $$('#sv-res [data-sv-s]').forEach(b => b.onclick = () => { $('#sv-q').value = b.dataset.svS; afficher(); });
+      derniere = null;
+      return;
+    }
+    const r = svChercher(_svIndex, q);
+    derniere = { q:q, n:r.liste.length };
+    if (!r.liste.length) {
+      zone.innerHTML =
+        '<div class="alerte info" style="margin-top:6px"><span class="ai">•</span><div>' +
+        '<b>Rien dans la base pour « ' + esc(q.trim()) + ' »</b>' +
+        '<p>Essayez un autre mot, ou demandez à votre manager. Ne devinez pas une DLC ou un allergène.</p></div></div>' +
+        (svEstManager() ? '<button class="btn menthe bloc" id="sv-aj" style="margin-top:12px">Ajouter cette info à la base</button>' : '');
+      const aj = $('#sv-aj');
+      if (aj) aj.onclick = () => ouvrirFormulaireSavoir({ titre:q.trim() }, () => ouvrirLoupe(q));
+      return;
+    }
+    zone.innerHTML = '<div class="stack">' + r.liste.map((x, i) =>
+      '<button type="button" class="menu-item" data-sv-i="' + i + '" style="text-align:left">' +
+      '<span class="mi-tx"><span class="mi-t">' + svSurligner(x.d.titre, r.mots) + '</span>' +
+      '<span class="mi-s">' + esc(x.d.categorie || 'Sans catégorie') + '</span>' +
+      '<span class="mi-s" style="margin-top:4px">' + svExtrait(x.d.texte, r.mots) + '</span></span>' +
+      '<span class="mi-fl">›</span></button>').join('') + '</div>';
+    $$('#sv-res [data-sv-i]').forEach(b => b.onclick = () => {
+      noterSiVide();
+      svMontrer(r.liste[+b.dataset.svI].d, r.mots, () => ouvrirLoupe(q));
+    });
+  };
+  /* Une question sans réponse n'est notée qu'une fois la saisie finie
+     (Entrée, sortie du champ ou fermeture), pas à chaque lettre. */
+  const noterSiVide = () => { if (derniere && !derniere.n) svNoterManque(derniere.q); };
+  let minuteur = null;
+  const champ = $('#sv-q');
+  champ.oninput = () => { clearTimeout(minuteur); minuteur = setTimeout(afficher, 120); };
+  champ.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(minuteur); afficher(); noterSiVide(); champ.blur(); } };
+  champ.onchange = noterSiVide;
+  afficher();
+  try {
+    const base = await lireSavoir();
+    _svIndex = svIndexer(base.concat(fiches));
+  } catch (e) { /* hors ligne sans copie locale : les fiches suffisent */ }
+  if ($('#sv-q') === champ) afficher();
+}
+
+/* Une entrée en entier, avec sa source. */
+function svMontrer(d, mots, retour) {
+  const peutModifier = svEstManager() && !d.fiche;
+  showSheet(
+    '<h2 id="sheet-titre">' + esc(d.titre) + '</h2>' +
+    '<p class="sub">' + esc(d.categorie || 'Sans catégorie') + '</p>' +
+    '<div class="card" style="white-space:pre-line;line-height:1.55">' + svSurligner(d.texte, mots || []) + '</div>' +
+    '<p class="mini" style="margin-top:10px">Source : ' + esc(d.source || 'non précisée') +
+    (d.par ? ' · ajoutée par ' + esc(d.par) : '') +
+    (d.at ? ' le ' + esc(fmtDC(isoOf(new Date(d.at)))) : '') + '</p>' +
+    '<div class="actions">' +
+    (peutModifier ? '<button class="btn fantome" id="sv-mod">Modifier</button>' : '') +
+    (retour ? '<button class="btn clair" id="sv-ret">Retour</button>' : '') +
+    '<button class="btn clair" data-fermer>Fermer</button></div>');
+  const r = $('#sv-ret');
+  if (r) r.onclick = retour;
+  const m = $('#sv-mod');
+  if (m) m.onclick = () => ouvrirFormulaireSavoir(d, retour);
+}
+
+/* Le bouton, posé une fois dans la barre du haut, à gauche du compte. */
+function svPoserBouton() {
+  const barre = $('#topbar'), compte = $('#compte');
+  if (!barre || $('#loupe')) return;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'loupe';
+  b.setAttribute('aria-label', 'Loupe : chercher une procédure, une DLC, un allergène');
+  b.innerHTML = ic('loupe', 22);
+  b.onclick = () => { if (STATE.user) ouvrirLoupe(); };
+  barre.insertBefore(b, compte || null);
+  const st = document.createElement('style');
+  st.textContent =
+    '#loupe{flex:0 0 auto;width:48px;height:48px;border-radius:50%;margin-left:8px;' +
+    'display:flex;align-items:center;justify-content:center;background:var(--porcelaine,#fff);' +
+    'color:var(--cacao,#3b2a20);box-shadow:0 0 0 1px rgba(0,0,0,.08)}' +
+    '#loupe:active{transform:scale(.93)}' +
+    '@media(max-width:600px){#loupe{order:2;margin-left:0}}' +
+    '#sheet-corps mark{background:#f7e3a1;color:inherit;border-radius:3px;padding:0 1px}';
+  document.head.appendChild(st);
+}
+svPoserBouton();
+
+/* ---------------------------------------------------------------------------
+   Formulaire d'une entrée (manager)
+   ------------------------------------------------------------------------ */
+function ouvrirFormulaireSavoir(pre, apres) {
+  if (!svEstManager()) return toast('Réservé au manager', 'erreur');
+  pre = pre || {};
+  const modif = !!(pre.id && pre.at);
+  const cats = [];
+  (_svIndex || []).forEach(e => { const c = e.d.categorie; if (c && !e.d.fiche && cats.indexOf(c) < 0) cats.push(c); });
+  showSheet(
+    '<h2 id="sheet-titre">' + (modif ? 'Modifier l’info' : 'Ajouter une info') + '</h2>' +
+    '<div class="champ"><label class="f" for="sv-t">Titre</label>' +
+    '<input type="text" id="sv-t" value="' + esc(pre.titre || '') + '" placeholder="Ex. DLC des crêpes"></div>' +
+    '<div class="champ" style="margin-top:14px"><label class="f" for="sv-c">Catégorie</label>' +
+    '<input type="text" id="sv-c" list="sv-cats" value="' + esc(pre.categorie || '') + '" placeholder="Ex. Durées de conservation">' +
+    '<datalist id="sv-cats">' + cats.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist></div>' +
+    '<div class="champ" style="margin-top:14px"><label class="f" for="sv-x">Ce qu’il faut savoir</label>' +
+    '<textarea id="sv-x" rows="8" placeholder="Écrivez la règle comme dans le support officiel.">' + esc(pre.texte || '') + '</textarea></div>' +
+    '<div class="champ" style="margin-top:14px"><label class="f" for="sv-s">Source</label>' +
+    '<input type="text" id="sv-s" value="' + esc(pre.source || '') + '" placeholder="Ex. Check-list ouverture 2026"></div>' +
+    '<div class="actions">' +
+    (modif ? '<button class="btn fantome" id="sv-sup">Supprimer</button>' : '') +
+    '<button class="btn clair" id="sv-ann">Annuler</button>' +
+    '<button class="btn menthe" id="sv-ok">Enregistrer</button></div>');
+  /* Depuis la loupe : on y revient. Sinon : la feuille se ferme et l'écran
+     Base de connaissances se redessine s'il est ouvert. */
+  const fin = () => {
+    if (apres) return apres();
+    closeSheet();
+    if (STATE.view === 'savoir') rendre('savoir');
+  };
+  $('#sv-ann').onclick = fin;
+  const lire = () => ({
+    titre: $('#sv-t').value.trim().slice(0, 160),
+    categorie: $('#sv-c').value.trim().slice(0, 80),
+    texte: $('#sv-x').value.trim().slice(0, SAVOIR.texteMax),
+    source: $('#sv-s').value.trim().slice(0, 160)
+  });
+  $('#sv-ok').onclick = async () => {
+    const f = lire();
+    if (!f.titre || !f.texte) return toast('Il faut un titre et un texte', 'erreur');
+    $('#sv-ok').disabled = true;
+    const id = modif ? pre.id : uid();
+    await DB.patch(svCle(id), Object.assign(f, { id:id, par:STATE.user.prenom, at:nowISO() }));
+    _svIndex = null;
+    toast(modif ? 'Info modifiée' : 'Info ajoutée');
+    fin();
+  };
+  const sup = $('#sv-sup');
+  if (sup) sup.onclick = () => confirmer('Supprimer cette info ?', '« ' + pre.titre + ' » ne sortira plus dans la loupe.',
+    'Supprimer', async () => {
+      /* Un drapeau plutôt qu'un effacement : une modification hors ligne
+         rejouée plus tard ne fait pas revenir l'entrée. */
+      await DB.patch(svCle(pre.id), { supprimee:true, at:nowISO() });
+      _svIndex = null;
+      toast('Info supprimée');
+      closeSheet();
+      if (STATE.view === 'savoir') rendre('savoir');
+    },
+    () => ouvrirFormulaireSavoir(pre, apres));
+}
+
+/* ---------------------------------------------------------------------------
+   Import d'un document : « # Catégorie », « ## Titre », texte dessous.
+   Une ligne « Source : … » dans le texte devient la source de l'entrée.
+   ------------------------------------------------------------------------ */
+function svDecouper(txt, sourceParDefaut, categorieParDefaut) {
+  const out = [];
+  let cat = categorieParDefaut || '', cur = null;
+  const finir = () => {
+    if (!cur) return;
+    const lignes = cur.lignes.slice();
+    let source = sourceParDefaut || '';
+    const i = lignes.findIndex(l => /^\s*source\s*:/i.test(l));
+    if (i >= 0) { source = lignes[i].replace(/^\s*source\s*:\s*/i, '').trim() || source; lignes.splice(i, 1); }
+    const texte = lignes.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (cur.titre && texte) out.push({ titre:cur.titre.slice(0, 160), categorie:cat.slice(0, 80),
+      texte:texte.slice(0, SAVOIR.texteMax), source:source.slice(0, 160) });
+    cur = null;
+  };
+  String(txt || '').replace(/\r\n?/g, '\n').split('\n').forEach(l => {
+    const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(l);
+    if (m && m[1].length === 1) { finir(); cat = m[2].trim(); return; }
+    if (m) { finir(); cur = { titre:m[2].trim(), lignes:[] }; return; }
+    if (!cur) {
+      if (!l.trim()) return;
+      cur = { titre:cat || 'Sans titre', lignes:[] };
+    }
+    cur.lignes.push(l.replace(/^\s*[-*•]\s+/, '• '));
+  });
+  finir();
+  return out;
+}
+
+/* Identifiant tiré de la catégorie et du titre : réimporter un fichier corrigé
+   met les entrées à jour au lieu de les dupliquer. */
+function svIdImport(e) {
+  const s = svNorm(e.categorie) + '|' + svNorm(e.titre);
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return 'imp-' + h.toString(36) + '-' + svNorm(e.titre).replace(/ /g, '-').slice(0, 24);
+}
+
+function ouvrirImportSavoir() {
+  if (!svEstManager()) return toast('Réservé au manager', 'erreur');
+  let texte = '', nomFichier = '';
+  const apercu = () => {
+    const l = svDecouper(texte, $('#sv-is').value.trim(), '');
+    $('#sv-ia').innerHTML = !texte.trim() ? '' : l.length
+      ? '<p class="mini"><b>' + l.length + ' ' + accord(l.length, 'entrée') + '</b> : ' +
+        esc(l.slice(0, 6).map(e => e.titre).join(', ')) + (l.length > 6 ? '…' : '') + '</p>'
+      : '<p class="mini">Aucune entrée trouvée : ajoutez des titres « ## » ou collez un texte.</p>';
+    $('#sv-io').disabled = !l.length;
+    return l;
+  };
+  showSheet(
+    '<h2 id="sheet-titre">Importer un document</h2>' +
+    '<p class="sub">Chaque titre « ## » devient une entrée, rangée sous le dernier titre « # ». ' +
+    'Réimporter le même document met les entrées à jour.</p>' +
+    '<button class="btn ciel bloc" id="sv-if">Choisir un fichier .md ou .txt</button>' +
+    '<input type="file" id="sv-ifi" accept=".md,.txt,text/plain,text/markdown" hidden>' +
+    '<div class="champ" style="margin-top:14px"><label class="f" for="sv-ix">Ou collez le texte</label>' +
+    '<textarea id="sv-ix" rows="8" placeholder="# Hygiène&#10;## Bactalim&#10;Dilution 1 % : 10 ml pour 1 L."></textarea></div>' +
+    '<div class="champ" style="margin-top:14px"><label class="f" for="sv-is">Source si le texte n’en donne pas</label>' +
+    '<input type="text" id="sv-is" placeholder="Ex. Formation Amorino Academy"></div>' +
+    '<div id="sv-ia" style="margin-top:10px"></div>' +
+    '<div class="actions"><button class="btn clair" data-fermer>Annuler</button>' +
+    '<button class="btn menthe" id="sv-io" disabled>Importer</button></div>');
+  $('#sv-if').onclick = () => $('#sv-ifi').click();
+  $('#sv-ifi').onchange = () => {
+    const f = $('#sv-ifi').files[0];
+    if (!f) return;
+    if (f.size > 2 * 1024 * 1024) return toast('Fichier trop gros (2 Mo au plus)', 'erreur');
+    const r = new FileReader();
+    r.onload = () => {
+      texte = String(r.result || ''); nomFichier = f.name;
+      $('#sv-ix').value = texte;
+      $('#sv-if').textContent = '✓ ' + f.name;
+      apercu();
+    };
+    r.onerror = () => toast('Fichier illisible', 'erreur');
+    r.readAsText(f, 'utf-8');
+  };
+  $('#sv-ix').oninput = () => { texte = $('#sv-ix').value; apercu(); };
+  $('#sv-is').oninput = apercu;
+  $('#sv-io').onclick = async () => {
+    const l = apercu();
+    if (!l.length) return;
+    const b = $('#sv-io');
+    b.disabled = true;
+    let n = 0;
+    for (const e of l) {
+      const id = svIdImport(e);
+      await DB.patch(svCle(id), Object.assign({}, e, { id:id, par:STATE.user.prenom, at:nowISO(), supprimee:false,
+        importe:nomFichier || 'texte collé' }));
+      n++;
+      b.textContent = n + ' / ' + l.length + '…';
+    }
+    _svIndex = null;
+    toast(n + ' ' + accord(n, 'entrée importée', 'entrées importées'));
+    closeSheet();
+    if (STATE.view === 'savoir') rendre('savoir');
+  };
+}
+
+/* ---------------------------------------------------------------------------
+   Écran « Base de connaissances » (manager)
+   ------------------------------------------------------------------------ */
+V.savoir = async function () {
+  $('#vue-actions').innerHTML =
+    '<button class="btn clair sm" id="sv-imp">Importer</button>' +
+    '<button class="btn amorino sm" id="sv-add">+ Ajouter</button>';
+  $('#sv-imp').onclick = ouvrirImportSavoir;
+  $('#sv-add').onclick = () => ouvrirFormulaireSavoir({}, () => rendre('savoir'));
+
+  const [base, manques] = await Promise.all([lireSavoir(), svLireManques()]);
+  if (STATE.view !== 'savoir') return;
+  const fiches = svFiches();
+  _svIndex = svIndexer(base.concat(fiches));
+  const cats = base.map(e => e.categorie || 'Sans catégorie').filter((c, i, a) => a.indexOf(c) === i)
+    .sort((a, b) => a.localeCompare(b, 'fr'));
+
+  $('#page').innerHTML =
+    carte(entete('', base.length + ' ' + accord(base.length, 'info') + ' dans la base',
+      'Plus les ' + fiches.length + ' fiches de la Bibliothèque. Toute l’équipe les retrouve avec la loupe, en haut de chaque écran, même sans réseau.') +
+      '<button class="btn ciel bloc" id="sv-test" style="margin-top:6px">Essayer la loupe</button>', 'solide') +
+    (manques.length ? '<div class="entete"><h3>Cherché sans résultat (30 derniers jours)</h3></div>' +
+      carte('<p class="mini" style="margin-bottom:8px">Anonyme. Touchez une question pour ajouter la réponse à la base.</p>' +
+        '<div class="chips">' + manques.slice(0, 30).map((m, i) =>
+          '<button type="button" class="chip" data-sv-m="' + i + '">' + esc(m.q) + (m.n > 1 ? ' ×' + m.n : '') + '</button>').join('') +
+        '</div>') : '') +
+    (base.length ? cats.map(c =>
+      '<div class="entete"><h3>' + esc(c) + '</h3></div><div class="stack">' +
+      base.filter(e => (e.categorie || 'Sans catégorie') === c)
+        .sort((a, b) => String(a.titre).localeCompare(String(b.titre), 'fr'))
+        .map(e => carte('<div class="rang"><div style="flex:1;min-width:0"><b>' + esc(e.titre) + '</b>' +
+          '<div class="mini">' + esc(String(e.texte).replace(/\s+/g, ' ').slice(0, 110)) +
+          (String(e.texte).length > 110 ? '…' : '') + '</div></div>' +
+          '<span class="mi-fl">›</span></div>', 'tap').replace('<div class="card', '<div data-sv-e="' + esc(e.id) + '" class="card'))
+        .join('') + '</div>').join('')
+      : carte('<div class="vide">La base est vide. Touchez « Importer » pour charger un document ' +
+          '(par exemple la base de départ Amorino), ou « + Ajouter » pour écrire une info.</div>'));
+
+  $('#sv-test').onclick = () => ouvrirLoupe();
+  $$('#page [data-sv-m]').forEach(b => b.onclick = () =>
+    ouvrirFormulaireSavoir({ titre:manques[+b.dataset.svM].q }, () => rendre('savoir')));
+  $$('#page [data-sv-e]').forEach(b => b.onclick = () => {
+    const e = base.filter(x => x.id === b.dataset.svE)[0];
+    if (e) svMontrer(e, [], null);
+  });
+};
