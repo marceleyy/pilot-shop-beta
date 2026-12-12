@@ -34,7 +34,7 @@ const SAVOIR = {
   resultats: 12,
   joursMq: 30,
   texteMax: 20000,
-  suggestions: ['DLC cake', 'kit allergène', 'Bactalim', 'chantilly', 'poids Classico', 'température livraison'],
+  suggestions: ['Recettes', 'DLC cake', 'kit allergène', 'Bactalim', 'chantilly', 'poids Classico', 'température livraison'],
   /* Mots qui ne disent rien de ce qu'on cherche. « dlc », « 0 », « 4 » restent. */
   vides: ('le la les l un une des du de d au aux a et ou en dans sur pour par avec sans ' +
     'est sont ce cet cette ces se sa son ses mon ma mes ton ta tes on il elle je tu nous vous ' +
@@ -79,6 +79,7 @@ async function lireSavoir() {
 function svFiches() {
   return (typeof FICHES === 'undefined' ? [] : FICHES).map(f => ({
     id: 'fiche-' + f.id, fiche: f.id, titre: f.titre,
+    recette: f.cat === 'Cafétéria' || /recette/i.test(f.titre),
     categorie: 'Bibliothèque · ' + f.cat, source: 'Fiche de la Bibliothèque',
     texte: [f.resume].concat(f.etapes || [],
       f.securite ? ['Sécurité : ' + f.securite] : [],
@@ -86,12 +87,18 @@ function svFiches() {
   }));
 }
 
+/* Une recette : fiche de la Cafétéria, fiche ou entrée dont le titre ou la
+   catégorie parle de recette (« Recettes et poids » de la base importée). Le
+   mot « recette » s'ajoute alors à sa catégorie : « recette cappuccino »
+   trouve la fiche, et « recettes » seul les liste toutes. */
+const svEstRecette = d => !!d.recette || /recett/.test(svNorm((d.categorie || '') + ' ' + (d.titre || '')));
+
 /* Index préparé une fois par ouverture de la loupe. */
 function svIndexer(docs) {
   return docs.map(d => ({
     d: d,
     t: svMots(d.titre),
-    c: svMots((d.categorie || '') + ' ' + (d.source || '')),
+    c: svMots((d.categorie || '') + ' ' + (d.source || '') + (svEstRecette(d) ? ' recette' : '')),
     x: svMots(d.texte)
   }));
 }
@@ -109,7 +116,11 @@ function svChercher(index, q) {
   /* Au moins la moitié des mots : « combien de temps tiramisu » trouve le
      tiramisu même si « temps » n'est pas écrit. Le tri met en tête ce qui
      contient le plus de mots cherchés. */
-  const exige = Math.max(1, Math.ceil(mots.length / 2));
+  /* « recette » à côté d'autres mots ne fait que pousser les recettes en
+     tête : « recette crêpe » doit parler de crêpe, pas lister toutes les
+     recettes. */
+  const autres = mots.length > 1 ? mots.filter(m => m !== 'recette') : mots;
+  const exige = Math.max(1, Math.ceil(autres.length / 2));
   /* Un mot rare pèse plus qu'un mot courant : dans « combien de temps
      tiramisu », c'est « tiramisu » qui compte, pas « temps ». */
   const touche = (m, e) => svTouche(m, e.t) || svTouche(m, e.c) || svTouche(m, e.x);
@@ -123,16 +134,20 @@ function svChercher(index, q) {
     let trouves = 0, couverture = 0, score = 0;
     mots.forEach(m => {
       const dansT = svTouche(m, e.t), dansC = svTouche(m, e.c), nX = Math.min(3, svCompte(m, e.x));
-      if (dansT || dansC || nX) { trouves++; couverture += poids[m]; }
+      if ((dansT || dansC || nX) && autres.indexOf(m) >= 0) { trouves++; couverture += poids[m]; }
       score += poids[m] * ((dansT ? 6 : 0) + (dansC ? 2 : 0) + nX);
     });
     if (trouves >= exige) liste.push({ d:e.d, couverture:couverture, score:score });
   });
   /* Le score compte d'abord le titre : « DLC cake au frais » met la fiche
      Cakes avant une entrée qui contient « frais » dans son texte. */
-  liste.sort((a, b) => (b.score - a.score) || (b.couverture - a.couverture) ||
-    String(a.d.titre).localeCompare(String(b.d.titre), 'fr'));
-  return { mots:mots, liste:liste.slice(0, SAVOIR.resultats) };
+  /* « recettes » seul : toutes les recettes, par ordre alphabétique, sans
+     la limite de 12 résultats. */
+  const toutes = mots.length === 1 && mots[0] === 'recette';
+  const parTitre = (a, b) => String(a.d.titre).localeCompare(String(b.d.titre), 'fr');
+  liste.sort(toutes ? parTitre : (a, b) => (b.score - a.score) || (b.couverture - a.couverture) || parTitre(a, b));
+  /* Les « recettes CB » de la clôture de caisse ne sont pas des recettes. */
+  return { mots:mots, liste:toutes ? liste.filter(x => svEstRecette(x.d)) : liste.slice(0, SAVOIR.resultats) };
 }
 
 /* Texte échappé, mots cherchés surlignés. On découpe le texte d'origine en
