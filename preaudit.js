@@ -57,7 +57,7 @@ const PREAUDIT = {
     { id:'etalonnage', re:/[eé]talonn|point de glace/i, jours:31, critique:true,
       lib:'Sondes et thermomètres étalonnés (test à 0 °C) depuis moins d’un mois',
       titre:'Étalonner les sondes et thermomètres (test du point de glace, 0 °C)' },
-    { id:'trousse', re:/trousse/i, jours:31, critique:false,
+    { id:'trousse', re:/trousse de secours/i, jours:31, critique:false,
       lib:'Trousse de secours vérifiée depuis moins d’un mois',
       titre:'Vérifier la trousse de secours (pansements bleus, aucune date dépassée)' }
   ],
@@ -169,7 +169,7 @@ async function controlesPreAudit(fin, nbJours, finDue) {
          la sonde est obligatoire (point critique de l'audit). */
       if (r && Array.isArray(r.lignes) && r.lignes.some(l => l && l.lieu !== 'sec')) {
         froides++;
-        if (r.temp === '' || r.temp === null || r.temp === undefined) joursSansTempLiv.push(fmtDC(d));
+        if (r.temp === '' || r.temp === null || r.temp === undefined) joursSansTempLiv.push(fmtDC(d) + (r.fournisseur ? ' (' + r.fournisseur + ')' : ''));
       }
     });
 
@@ -384,16 +384,24 @@ async function controlesPreAudit(fin, nbJours, finDue) {
   PREAUDIT.periodiques.forEach(p => {
     if (!taches) { add('secu', p.id, p.lib, 'n', 'Module Tâches indisponible', 'taches'); return; }
     /* Date de la dernière réalisation, lue dans l'historique de la tâche. */
-    const faits = taches.filter(t => p.re.test(t.titre || ''))
+    /* Tâches à l'état « réalisée » seulement (une tâche rouverte ne compte
+       plus), réalisations jusqu'à la fin de la période contrôlée. */
+    const lies = taches.filter(t => p.re.test(t.titre || ''));
+    const dates = lies.filter(t => t.statut === 'realisee')
       .map(t => (t.historique || []).filter(h => h && h.statut === 'realisee' && h.at)
-        .map(h => String(h.at).slice(0, 10)).sort().pop())
+        .map(h => String(h.at).slice(0, 10)).filter(d => d <= fin).sort().pop())
       .filter(Boolean).sort();
-    const dernier = faits.pop() || null;
+    const dernier = dates.pop() || null;
+    /* Hors ligne, une tâche faite sur un autre iPad peut manquer ici. */
+    if (!dernier && typeof STATE !== 'undefined' && STATE.enLigne === false) {
+      add('secu', p.id, p.lib, 'n', 'Hors ligne : vérification impossible', 'taches'); return;
+    }
     const age = dernier ? joursEntre(dernier, fin).length - 1 : null;
     add('secu', p.id, p.lib,
       dernier && age <= p.jours ? 'ok' : p.critique ? 'bad' : 'warn',
       dernier ? 'Dernière fois le ' + fmtDC(dernier) + ' (' + age + ' ' + accord(age, 'jour') + ')' +
           (age > p.jours ? ' : à refaire' : '')
+        : lies.length ? 'Tâche « ' + lies[0].titre + ' » pas encore réalisée'
         : 'Jamais noté : créer la tâche « ' + p.titre + ' », la passer en réalisée et choisir « Refaire dans 1 mois »', 'taches');
   });
 
