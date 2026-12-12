@@ -98,14 +98,33 @@ function tailleDepuisDesignation(nom) {
 
 function devinerFamille(nom) {
   const n = String(nom || '').toLowerCase();
-  if (/macaron/.test(n) && /grandioso/.test(n)) return FAMILLES_PRODUIT[2];
-  if (/macaron/.test(n))                         return FAMILLES_PRODUIT[1];
-  if (/gianduiotto|gianduja/.test(n))            return FAMILLES_PRODUIT[3];
-  if (/gaufre|waffle/.test(n))                   return FAMILLES_PRODUIT[4];
-  if (/cr[eê]pe/.test(n))                        return FAMILLES_PRODUIT[5];
-  if (/chantilly/.test(n))                       return FAMILLES_PRODUIT[6];
-  if (/coulis/.test(n))                          return FAMILLES_PRODUIT[7];
-  if (/topping|sauce|nappage/.test(n))           return FAMILLES_PRODUIT[8];
+  /* Par identifiant, pas par position : les index [6] [7] [8] visaient
+     chantilly, coulis et topping avant l'ajout de cremini, coffrets et
+     cookies, et rangeaient la chantilly en cremini, le coulis en coffrets de
+     macarons, les toppings en cookies. Macarons avant coulis (« Fior di
+     latte & coulis exotique »), coulis avant gianduja (« Coulis gianduja »).
+     null : libellé ambigu (sauce, nappage, seaux Cremino ou Amarena), le
+     manager choisit l'article à la confirmation. */
+  const fam = id => FAMILLES_PRODUIT.filter(f => f.id === id)[0] || FAMILLES_PRODUIT[0];
+  if (/chantilly/.test(n))                       return fam('chantilly');
+  if (/macaron/.test(n) && /tradi|coffret/.test(n) && !/gelato|glac/.test(n)) return fam('mac_trad');
+  if (/macaron/.test(n) && /grandioso/.test(n)) return fam('mac_grandioso');
+  if (/macaron/.test(n))                         return fam('mac_classico');
+  if (/sauce|nappage|cremino|\bseau\b/.test(n) || (/amarena/.test(n) && /topping|\d\s*kg/.test(n))) return null;
+  if (/coulis/.test(n))                          return fam('coulis');
+  if (/topping/.test(n))                         return fam('topping');
+  /* Tartes et tiramisus individuels avant gianduja (« Gianduja e Pere »,
+     « Tiramisu gianduja ») ; un bac de glace Tiramisu reste une glace. */
+  if (/torta|crostata|tarte|gianduja e pere/.test(n)) return fam('tarte');
+  if (/tiramis/.test(n) && !/\bbac|glace|gelato|\d\s*(?:l|lt|litres?)\b/.test(n)) return fam('tiramisu');
+  if (/gianduiotto|gianduja/.test(n))            return fam('gianduiotto');
+  if (/gaufre|waffle/.test(n))                   return fam('gaufre');
+  if (/cr[eê]pe/.test(n))                        return fam('crepe');
+  if (/cookie/.test(n))                          return fam('cookie');
+  if (/panettone/.test(n) && !/papier|chocolat chaud/.test(n)) return fam('panettone');
+  if (/\bangelo\b/.test(n))                     return fam('angelo');
+  if (/\bdado\b/.test(n))                       return fam('dado');
+  if (/\bcakes?\b/.test(n))                      return fam('cake');
   return FAMILLES_PRODUIT[0];
 }
 
@@ -2772,7 +2791,7 @@ V.catalogue = async function () {
         '<div class="entete cat-tete"><h3>' + esc(g.nom) + '</h3><span class="cat-col">Minimum</span></div>' +
         carte('<div class="cat-liste">' + g.l.map(x => {
           const a = val(brouillon.actif, x.cr, actifInit);
-          return '<div class="cat-ligne' + (a ? '' : ' off') + '" data-q="' + esc(nrm(x.nom + ' ' + x.grp)) + '">' +
+          return '<div class="cat-ligne' + (a ? '' : ' off') + '" data-on="' + (a ? 1 : 0) + '" data-q="' + esc(nrm(x.nom + ' ' + x.grp)) + '">' +
             '<label class="cat-nom"><input type="checkbox" data-act="' + esc(x.cr) + '"' + (a ? ' checked' : '') +
             '><span>' + esc(x.nom) + '</span></label>' + champMin(x.cs, x.nom) + '</div>';
         }).join('') + '</div>') + '</div>').join('');
@@ -2783,7 +2802,7 @@ V.catalogue = async function () {
     const avecDecl = !!((r.variantesToutes && r.variantesToutes.length) || (r.variantes && r.variantes.length));
     const lignes = r.masque ? [] : (avecDecl ? (r.variantes || []) : ['']);
     const nbRet = (r.variantesRetirees || []).length;
-    return '<div data-q="' + esc(nrm([r.nom, r.sec].concat(r.variantesToutes || r.variantes || []).join(' '))) + '">' + carte(
+    return '<div data-on="' + (r.masque ? 0 : 1) + '" data-q="' + esc(nrm([r.nom, r.sec].concat(r.variantesToutes || r.variantes || []).join(' '))) + '">' + carte(
       '<div class="rang"><div style="flex:1;min-width:0">' +
       '<b' + (r.masque ? ' style="text-decoration:line-through;opacity:.5"' : '') + '>' + esc(r.nom) + '</b>' +
       '<div class="mini">' + esc(r.unite) + (r.decimal === false ? ' · entiers' : ' · demi possible') +
@@ -2821,6 +2840,7 @@ V.catalogue = async function () {
     }).join('');
 
   let partie = STATE.cataloguePartie === 'sec' ? 'sec' : 'froid';
+  let filtre = ['on', 'off'].indexOf(STATE.catalogueFiltre) >= 0 ? STATE.catalogueFiltre : 'tous';
 
   /* Une fiche ouverte relit le catalogue en rentrant : les saisies en cours
      seraient perdues sans prévenir. */
@@ -2855,6 +2875,11 @@ V.catalogue = async function () {
           '<span class="tsl">' + x[1] + '</span><small>' + x[2] + '</small></button>').join('') +
       '</div>' +
       '<input type="search" id="ct-rech" placeholder="Chercher un produit" autocomplete="off" aria-label="Chercher un produit">' +
+      /* Filtre de la gamme : tout, ce que la boutique vend, ce qu'elle a retiré. */
+      '<div class="tseg" id="ct-filtre" style="margin-top:8px">' +
+      [['tous', 'Toute la gamme'], ['on', 'Activés'], ['off', 'Désactivés']].map(x =>
+        '<button class="' + (x[0] === filtre ? 'on' : '') + '" data-filtre="' + x[0] + '"><span class="tsl">' + x[1] + '</span></button>').join('') +
+      '</div>' +
       '<div id="ct-corps">' + (partie === 'froid' ? blocFroid() : blocSec()) + '</div>' +
       '<div class="cat-barre" id="ct-barre" hidden><span id="ct-nb"></span>' +
       '<button class="btn clair sm" id="ct-annul">Annuler</button>' +
@@ -2873,6 +2898,7 @@ V.catalogue = async function () {
       const k = i.dataset.act;
       if (i.checked === actifInit(k)) delete brouillon.actif[k]; else brouillon.actif[k] = i.checked;
       i.closest('.cat-ligne').classList.toggle('off', !i.checked);
+      i.closest('.cat-ligne').dataset.on = i.checked ? '1' : '0';
       majBarre();
     });
     $$('[data-metro]').forEach(i => i.onchange = () => {
@@ -2880,13 +2906,25 @@ V.catalogue = async function () {
       if (i.checked === metroInit(k)) delete brouillon.metro[k]; else brouillon.metro[k] = i.checked;
       majBarre();
     });
-    $('#ct-rech').oninput = e => {
-      const q = nrm(e.target.value.trim());
-      $$('#ct-corps [data-q]').forEach(r => { r.style.display = !q || r.dataset.q.indexOf(q) >= 0 ? '' : 'none'; });
+    /* Recherche et filtre ensemble. Une ligne sans data-on (prix des bacs)
+       n'est ni activée ni désactivée : elle ne s'affiche qu'avec « Toute la gamme ». */
+    const filtrer = () => {
+      const q = nrm($('#ct-rech').value.trim());
+      $$('#ct-corps [data-q]').forEach(r => {
+        const okF = filtre === 'tous' || r.dataset.on === (filtre === 'on' ? '1' : '0');
+        r.style.display = okF && (!q || r.dataset.q.indexOf(q) >= 0) ? '' : 'none';
+      });
       $$('#ct-corps .cat-groupe, #ct-corps .card.solide').forEach(g => {
-        g.style.display = !q || $$('[data-q]', g).some(r => r.style.display !== 'none') ? '' : 'none';
+        g.style.display = (!q && filtre === 'tous') || $$('[data-q]', g).some(r => r.style.display !== 'none') ? '' : 'none';
       });
     };
+    $('#ct-rech').oninput = filtrer;
+    $$('[data-filtre]').forEach(b => b.onclick = () => {
+      filtre = STATE.catalogueFiltre = b.dataset.filtre;
+      $$('[data-filtre]').forEach(x => x.classList.toggle('on', x === b));
+      filtrer();
+    });
+    filtrer();
     $('#ct-annul').onclick = () => {
       brouillon.prix = {}; brouillon.min = {}; brouillon.actif = {}; brouillon.metro = {};
       enCours = false;
@@ -4173,7 +4211,7 @@ async function bacsArmoire() {
   return ev.filter(e => e && e.t === 'entree' && e.id && !sortis.has(e.id) &&
                        /^\d{4}-\d{2}-\d{2}$/.test(e.j))
     .map(e => {
-      const limite = new Date(new Date(e.j + 'T08:00:00').getTime() + heures * 3600e3);
+      const limite = limiteDLC(e.j, heures);
       return { id: e.id, cle: e.c, lot: e.l || '', jour: e.j, at: e.a,
                limite: isoOf(limite), resteH: Math.round((limite - Date.now()) / 3600e3) };
     })
@@ -4361,7 +4399,7 @@ async function bacsVitrine() {
     /* Un bac dont la DLC est dépassée n'est pas proposé : il doit passer par
        « Jeter » du Frigo (perte ou fini), pas disparaître en « fini ». */
     const h = (DLC_RULES[regleDLC(k.slice(2), 'g')] || DLC_RULES.defaut).h;
-    if (new Date(v.ouv + 'T08:00:00').getTime() + h * 3600e3 < Date.now()) return null;
+    if (limiteDLC(v.ouv, h).getTime() < Date.now()) return null;
     return { cle: k, parfum: k.slice(2), lot: v.lot, ouv: v.ouv, at: v.at || '', mois: src[k] };
   }).filter(Boolean).sort((a, b) => a.parfum.localeCompare(b.parfum, 'fr'));
 }
