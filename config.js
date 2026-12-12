@@ -839,11 +839,16 @@ const INVENTAIRE_SEC = [
     variantes:['Noir','Lait','Noisette'] },
   { id:'the',       sec:'Café, chocolat, thé', nom:'Thés',            unite:'boîte', decimal:true,
     variantes:['Breakfast','Earl grey','Vert','Vert Yuanne','Rooibos',
-               'Infusion pomme orange'] },
+               'Infusion pomme orange',
+               /* Gamme officielle (formation 2026) : le manager retire ce
+                  qu'il ne vend pas. */
+               'Vert menthe','Rooibos fruits rouges','Verveine'] },
 
   /* ==================== BOISSONS ET FRAIS ==================== */
   { id:'boisson',   sec:'Boissons et frais', nom:'Boissons',          unite:'pack', decimal:true,
     variantes:['San Pellegrino','Evian 50 cl','Evian 1 L','Coca Cola','Coca zéro','Fusitea'] },
+  /* Cafés glacés (formation 2026) : 70 g de glaçons par boisson, sacs gardés au −20. */
+  { id:'glacons',   sec:'Boissons et frais', nom:'Sacs de glaçons',   unite:'sachet', decimal:true },
   { id:'lait',      sec:'Boissons et frais', nom:'Lait',              unite:'brique', decimal:false },
   { id:'creme',     sec:'Boissons et frais', nom:'Crème pour chantilly',unite:'brique', decimal:false },
 
@@ -1325,6 +1330,21 @@ const FAMILLES_PRODUIT = [
     unite:'carton', unites:'cartons' },
   { id:'cake',         libelle:'Cakes',              parfums:true,  dlc:'cake',
     unite:'carton', unites:'cartons', saveurs:['Amande citron','Chocolat','Noisette'] },
+  /* Ajoutés le 12/12/2026 depuis la formation officielle : l'appli doit
+     avoir toute la gamme, chaque manager retire ce qu'il ne vend pas
+     (Réglages › Catalogues › Chambre froide). Pas de prix d'achat connu :
+     le manager le saisit. */
+  { id:'tarte',        libelle:'Tartes (10 parts)',  parfums:true,  dlc:'tarte',
+    unite:'tarte',  unites:'tartes',
+    saveurs:['Torta Nerina','Limone e Mandorle','Gianduja e Pere','Crostata alle Amarene'] },
+  { id:'tiramisu',     libelle:'Tiramisu individuels', parfums:true, dlc:'tiramisu',
+    unite:'pot',    unites:'pots', saveurs:['Traditionnel','Pistache','Gianduja'] },
+  { id:'panettone',    libelle:'Panettone',          parfums:false, dlc:'panettone',
+    unite:'panettone', unites:'panettones' },
+  { id:'angelo',       libelle:'Angelo (gâteau glacé 8-10 personnes)', parfums:false, dlc:'gelato',
+    unite:'gâteau', unites:'gâteaux' },
+  { id:'dado',         libelle:'Dado al gelato',     parfums:false, dlc:'gelato',
+    unite:'boîte',  unites:'boîtes' },
   { id:'chantilly',    libelle:'Chantilly',          parfums:false, dlc:'chantilly',
     unite:'brique', unites:'briques', lieu:'sec', refSec:'creme' },
   /* Coulis et toppings sont au SEC : ils se comptent dans l'inventaire du sec,

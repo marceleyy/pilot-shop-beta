@@ -112,11 +112,16 @@ function devinerFamille(nom) {
   if (/macaron/.test(n))                         return fam('mac_classico');
   if (/sauce|nappage|cremino|\bseau\b/.test(n) || (/amarena/.test(n) && /topping|\d\s*kg/.test(n))) return null;
   if (/coulis/.test(n))                          return fam('coulis');
+  if (/torta|crostata|tarte/.test(n))            return fam('tarte');
   if (/topping/.test(n))                         return fam('topping');
   if (/gianduiotto|gianduja/.test(n))            return fam('gianduiotto');
   if (/gaufre|waffle/.test(n))                   return fam('gaufre');
   if (/cr[eê]pe/.test(n))                        return fam('crepe');
   if (/cookie/.test(n))                          return fam('cookie');
+  if (/tiramis/.test(n) && /individ|pot\b/.test(n)) return fam('tiramisu');
+  if (/panettone/.test(n) && !/papier|chocolat/.test(n)) return fam('panettone');
+  if (/\bangelo\b/.test(n))                     return fam('angelo');
+  if (/\bdado\b/.test(n))                       return fam('dado');
   if (/\bcakes?\b/.test(n))                      return fam('cake');
   return FAMILLES_PRODUIT[0];
 }
