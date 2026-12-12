@@ -1550,7 +1550,9 @@ const CHECKLISTS = {
       { id:'o08', t:'Allumer la crêpière et le gaufrier' },
       { id:'o09', t:'Préparer la chantilly', fiche:'f03' },
       { id:'o10', t:'Mettre les glaces dans la vitrine' },
-      { id:'o11', t:'Compter le fond de caisse', lien:'caisse', obligatoire:true }
+      { id:'o11', t:'Compter le fond de caisse', lien:'caisse', obligatoire:true },
+      /* Ajoutée le 11/12/2026 : kit allergène complet, point CRITIQUE de l'audit. */
+      { id:'o12', t:'Vérifier le kit allergène : boîte complète, au moins 5 spatules propres', fiche:'f12' }
     ]}
   ],
   /* Le service n'avait aucune check-liste : l'écran restait vide entre

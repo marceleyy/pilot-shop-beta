@@ -47,7 +47,19 @@ const PREAUDIT = {
     { id:'temp',    nom:'Températures' },
     { id:'net',     nom:'Nettoyage et caisse' },
     { id:'stock',   nom:'Stock et écarts' },
-    { id:'recep',   nom:'Réceptions et pertes' }
+    { id:'recep',   nom:'Réceptions et pertes' },
+    { id:'secu',    nom:'Contrôles périodiques' }
+  ],
+  /* Contrôles mensuels de l'audit (guide 2026), tenus comme des tâches
+     réalisées du module Tâches et réparations (« Refaire dans 1 mois »),
+     reconnues à leur titre. critique : rouge si absent, sinon orange. */
+  periodiques: [
+    { id:'etalonnage', re:/[eé]talonn|point de glace/i, jours:31, critique:true,
+      lib:'Sondes et thermomètres étalonnés (test à 0 °C) depuis moins d’un mois',
+      titre:'Étalonner les sondes et thermomètres (test du point de glace, 0 °C)' },
+    { id:'trousse', re:/trousse/i, jours:31, critique:false,
+      lib:'Trousse de secours vérifiée depuis moins d’un mois',
+      titre:'Vérifier la trousse de secours (pansements bleus, aucune date dépassée)' }
   ],
   typesPassage: [
     { id:'visite',   label:'Visite' },
@@ -126,7 +138,8 @@ async function controlesPreAudit(fin, nbJours, finDue) {
   let attendus = 0, faits = 0, crit = 0, critSansAction = 0, vitHors = 0, vitCrit = 0, vitMesures = 0;
   const vitrines = ENCEINTES.filter(e => /vitrine/i.test(e.nom));
   const pertes = [];
-  let receptions = 0, refusees = 0;
+  let receptions = 0, refusees = 0, froides = 0;
+  const joursSansTempLiv = [];
   let netFaits = 0, netTotal = 0;
   const joursSansNet = [], joursSansCaisse = [], joursCritSansAction = [];
   jours.forEach((d, i) => {
@@ -150,7 +163,15 @@ async function controlesPreAudit(fin, nbJours, finDue) {
     if (critJour && !String(t.obs || '').trim()) { critSansAction++; joursCritSansAction.push(fmtDC(d)); }
 
     (Array.isArray(lus[i][1]) ? lus[i][1] : []).forEach(x => { if (x && !x.supprime) pertes.push(x); });
-    (Array.isArray(lus[i][2]) ? lus[i][2] : []).forEach(r => { receptions++; if (r && r.refuse) refusees++; });
+    (Array.isArray(lus[i][2]) ? lus[i][2] : []).forEach(r => {
+      receptions++; if (r && r.refuse) refusees++;
+      /* Livraison avec au moins une ligne hors sec : la température prise à
+         la sonde est obligatoire (point critique de l'audit). */
+      if (r && Array.isArray(r.lignes) && r.lignes.some(l => l && l.lieu !== 'sec')) {
+        froides++;
+        if (r.temp === '' || r.temp === null || r.temp === undefined) joursSansTempLiv.push(fmtDC(d));
+      }
+    });
 
     if (!ouvert) return;
     if (st.netTotal) { netFaits += num(st.net); netTotal += num(st.netTotal); if (!num(st.net)) joursSansNet.push(fmtDC(d)); }
@@ -345,12 +366,36 @@ async function controlesPreAudit(fin, nbJours, finDue) {
     receptions ? receptions + ' ' + accord(receptions, 'réception enregistrée', 'réceptions enregistrées') + sur +
         (refusees ? ', dont ' + refusees + ' ' + accord(refusees, 'refusée', 'refusées') : '')
       : 'Aucune réception enregistrée' + sur, 'reception');
+  add('recep', 'temp-livraison', 'Température prise à chaque livraison de froid',
+    !froides ? 'n' : joursSansTempLiv.length ? 'bad' : 'ok',
+    !froides ? 'Aucune livraison de froid enregistrée' + sur
+      : joursSansTempLiv.length
+        ? joursSansTempLiv.length + ' ' + accord(joursSansTempLiv.length, 'livraison') + ' de froid sans température sur ' + froides + ' : ' + paListe(joursSansTempLiv)
+        : 'Température notée sur les ' + froides + ' ' + accord(froides, 'livraison') + ' de froid' + sur, 'reception');
   const sansMotif = pertes.filter(x => x && !String(x.motif || x.raison || '').trim()).length;
   add('recep', 'pertes', 'Pertes enregistrées avec leur motif',
     pertes.length ? (sansMotif ? 'warn' : 'ok') : ouverts.length >= 7 ? 'warn' : 'n',
     pertes.length ? pertes.length + ' ' + accord(pertes.length, 'perte enregistrée', 'pertes enregistrées') + sur +
         (sansMotif ? ', dont ' + sansMotif + ' sans motif' : ', toutes avec un motif')
       : 'Aucune perte enregistrée' + sur + ' : rien jeté, ou rien noté ?', 'pertes');
+
+  /* --- Contrôles périodiques (tâches réalisées) --------------------------- */
+  const taches = typeof lireTaches === 'function' ? await lireTaches().catch(() => null) : null;
+  PREAUDIT.periodiques.forEach(p => {
+    if (!taches) { add('secu', p.id, p.lib, 'n', 'Module Tâches indisponible', 'taches'); return; }
+    /* Date de la dernière réalisation, lue dans l'historique de la tâche. */
+    const faits = taches.filter(t => p.re.test(t.titre || ''))
+      .map(t => (t.historique || []).filter(h => h && h.statut === 'realisee' && h.at)
+        .map(h => String(h.at).slice(0, 10)).sort().pop())
+      .filter(Boolean).sort();
+    const dernier = faits.pop() || null;
+    const age = dernier ? joursEntre(dernier, fin).length - 1 : null;
+    add('secu', p.id, p.lib,
+      dernier && age <= p.jours ? 'ok' : p.critique ? 'bad' : 'warn',
+      dernier ? 'Dernière fois le ' + fmtDC(dernier) + ' (' + age + ' ' + accord(age, 'jour') + ')' +
+          (age > p.jours ? ' : à refaire' : '')
+        : 'Jamais noté : créer la tâche « ' + p.titre + ' », la passer en réalisée et choisir « Refaire dans 1 mois »', 'taches');
+  });
 
   return { debut:debut, fin:fin, joursOuverts:ouverts.length, controles:C, at:nowISO() };
 }
