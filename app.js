@@ -3047,7 +3047,7 @@ function vueAutorisee(id) {
   const role = STATE.user && STATE.user.role;
   if (!role || role === 'manager') return true;
   /* Ouverts depuis Réglages, hors menu : réservés au manager. */
-  if (['parametres', 'catalogue'].indexOf(id) >= 0) return false;
+  if (['parametres', 'catalogue', 'cklistes'].indexOf(id) >= 0) return false;
   const de = r => (TABS[r] || []).map(t => t.id).concat(MENU_PLUS[r] || []);
   return de('manager').indexOf(id) < 0 || de(role).indexOf(id) >= 0;
 }
@@ -4544,9 +4544,12 @@ function ouvrirPremierePeriode() {
        const [rg, saveur] = cle.slice(2).split('|');
        const nom = type === 'g' ? cle.slice(2)
                  : (DLC_RULES[rg] || DLC_RULES.defaut).label + (saveur ? ' · ' + saveur : '');
-       const regle = regleDLC(type === 'g' ? nom : (DLC_RULES[rg] || DLC_RULES.defaut).label, type);
+       /* Règle prise dans la clé « a_<règle>|… », comme le registre : la
+          rechercher dans le libellé renvoyait « Crêpes −13 °C » vers la règle
+          crêpe et « Macarons traditionnels 0/+4 °C » vers celle à 90 jours. */
+       const regle = type === 'a' && DLC_RULES[rg] ? rg : regleDLC(nom, type);
        const heures = DLC_RULES[regle].h;
-       const limite = new Date(new Date(v.ouv + 'T08:00:00').getTime() + heures * 3600e3);
+       const limite = limiteDLC(v.ouv, heures);
        const resteH = Math.round((limite - Date.now()) / 3600e3);
        const part = resteH / heures;
        const c = resteH < 0 ? 'rouge'
@@ -5955,7 +5958,7 @@ function modifierPeriode(per) {
           la saveur donnait « Toppings · Caramel cookie » → règle cookie. */
        const rg = b.cle.slice(2).split('|')[0];
        const regle = type === 'a' && DLC_RULES[rg] ? rg : regleDLC(nom, type);
-       const limiteMs = new Date(v.ouv + 'T08:00:00').getTime() + DLC_RULES[regle].h * 3600e3;
+       const limiteMs = limiteDLC(v.ouv, DLC_RULES[regle].h).getTime();
        const limite = isoOf(new Date(limiteMs));
        const marque = v.jete && (!v.jeteLot || v.jeteLot === v.lot) && (!v.at || v.at <= v.jete);
        const suivant = actifs.filter(x => x.cle === b.cle && x.v.ouv > v.ouv)
