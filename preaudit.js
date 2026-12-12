@@ -405,6 +405,27 @@ async function controlesPreAudit(fin, nbJours, finDue) {
         : 'Jamais noté : créer la tâche « ' + p.titre + ' », la passer en réalisée et choisir « Refaire dans 1 mois »', 'taches');
   });
 
+  /* Autocontrôle mensuel (guide d'audit 2026) : un pré-audit enregistré
+     chaque mois, et au moins 75 % des actions demandées clôturées. */
+  const enregistres = typeof lirePreAudits === 'function'
+    ? (await lirePreAudits().catch(() => [])).filter(a => a.jour <= fin) : [];
+  const dernierPA = enregistres.length ? enregistres[0].jour : null;
+  const agePA = dernierPA ? joursEntre(dernierPA, fin).length - 1 : null;
+  add('secu', 'autocontrole', 'Pré-audit enregistré depuis moins d’un mois',
+    dernierPA && agePA <= 31 ? 'ok' : 'warn',
+    dernierPA ? 'Dernier enregistré le ' + fmtDC(dernierPA) + (agePA > 31 ? ' : en refaire un' : '')
+      : 'Aucun pré-audit enregistré : en enregistrer un chaque mois', 'preaudit');
+  if (taches) {
+    const actions = taches.filter(t => t.categorie === 'audit');
+    const closes = actions.filter(t => t.statut === 'realisee').length;
+    const taux = actions.length ? closes / actions.length : null;
+    add('secu', 'plan-actions', 'Actions d’audit clôturées (75 % au moins)',
+      taux === null ? 'n' : taux >= 0.75 ? 'ok' : taux >= 0.5 ? 'warn' : 'bad',
+      taux === null ? 'Aucune action d’audit enregistrée'
+        : closes + ' ' + accord(closes, 'action clôturée', 'actions clôturées') + ' sur ' + actions.length +
+          ' (' + Math.round(taux * 100) + ' %)', 'taches');
+  }
+
   return { debut:debut, fin:fin, joursOuverts:ouverts.length, controles:C, at:nowISO() };
 }
 

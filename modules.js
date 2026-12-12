@@ -462,9 +462,16 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
            : '';
        }
    
-       let ouvre = false;
+       let ouvre = false, sansTempVu = false;
        $('#rc-ok').onclick = async () => {
          if (ouvre) return;
+         /* Température prise à la sonde : obligatoire pour une livraison de
+            froid (point critique de l'audit). Un second appui passe outre,
+            pour une livraison de sec. */
+         if ($('#rc-t').value === '' && !sansTempVu) {
+           sansTempVu = true;
+           return toast('Température non saisie : obligatoire pour le froid. Touchez encore pour continuer sans (livraison de sec)', 'erreur');
+         }
          ouvre = true;
          const memo = typeof memoBL === 'function' ? await memoBL() : {};
          if (typeof chargerCatalogueSec === 'function') { try { await chargerCatalogueSec(); } catch (e) {} }

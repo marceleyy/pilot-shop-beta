@@ -1520,7 +1520,14 @@ let TACHES_HEBDO = TACHES_HEBDO_DEF.map(t => Object.assign({}, t));
 const RESPONSABLES = [
   { id:'r_linge',  libelle:'Responsable du linge, deux fois par semaine', icone:'🧺' },
   { id:'r_trace',  libelle:'Responsable du contrôle de la traçabilité',   icone:'📋' },
-  { id:'r_fifo',   libelle:'Responsable du contrôle FIFO : alerter si un produit approche de sa DLC', icone:'🧊' }
+  { id:'r_fifo',   libelle:'Responsable du contrôle FIFO : alerter si un produit approche de sa DLC', icone:'🧊' },
+  /* Ajoutés le 11/12/2026 : le guide d'audit 2026 demande cinq référents
+     (traçabilité/DLC, enceintes froides, stock sec et FIFO, hygiène et
+     maintenance, qualité). r_trace et r_fifo couvrent déjà la traçabilité
+     et le FIFO ; restent ceux-ci. */
+  { id:'r_froid',  libelle:'Référent enceintes froides : relevés, étalonnage des sondes, dégivrage', icone:'❄️' },
+  { id:'r_hygiene',libelle:'Référent hygiène et maintenance : plan de nettoyage, kit allergène, trousse de secours', icone:'🧽' },
+  { id:'r_qualite',libelle:'Référent qualité : poids des cornets et pots, recettes, vitrine', icone:'⭐' }
 ];
 /* Référence d'usine des rôles : le manager renomme, retire ou ajoute des
    rôles (Paramètres) ; RESPONSABLES est reconstruit en place par-dessus. */
