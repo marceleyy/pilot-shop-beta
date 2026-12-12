@@ -491,14 +491,16 @@ const FICHES = [
        glace à ras, mélangés. Les règles de conservation de l'ancienne fiche
        (0 à +4 °C, 48 h, pas de reste mêlé à du neuf) sont gardées. */
     id: 'f03', cat: 'Produit', titre: 'Chantilly : recette et conservation', icone: '🥛', duree: '5 min',
-    resume: '1 litre de crème pour un pot de sucre glace à ras. Durée de vie 48 h.',
+    /* 12/12/2026 : l'utilisateur choisit la recette officielle (formation
+       interne) : 55 g de sucre glace par litre, au lieu du pot à ras. */
+    resume: '1 litre de crème à 35 % pour 55 g de sucre glace. Durée de vie 48 h.',
     etapes: [
       'Prendre 1 L de crème liquide à 35 % de matière grasse, bien froide, sortie du frigo au dernier moment.',
-      'Remplir un pot de sucre glace à ras, sans tasser.',
+      'Peser 55 g de sucre glace sur la balance.',
       'Verser la crème et le sucre glace dans un récipient propre, mélanger au fouet jusqu’à ce que le sucre soit dissous.',
       'Vérifier la température de la machine à chantilly, entre 0 et +4 °C, et la contrôler à la sonde au moins une fois par jour. L’audit tolère 7 °C au maximum ; l’application demande une action corrective dès 6 °C.',
       'Verser le mélange dans la cuve vide et propre : ne jamais ajouter un reste à une préparation neuve.',
-      'Noter la date et l’heure de préparation sur l’étiquette, et saisir le lot de crème dans l’application.'
+      'Noter la date et l’heure de préparation sur l’étiquette, et saisir le lot de crème dans l’application. Si l’on complète la cuve sans avoir nettoyé la machine, la DLC reste celle du premier mélange après le dernier nettoyage.'
     ],
     securite: 'Au-delà de 48 h, jeter et enregistrer la perte. Allergène : lait.',
     validite: '48 heures'
