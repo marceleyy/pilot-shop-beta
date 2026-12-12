@@ -62,10 +62,16 @@ function svMots(s) {
    Lecture de la base
    ------------------------------------------------------------------------ */
 async function lireSavoir() {
-  const cles = (await DB.list(SAVOIR.prefixe)).filter(k => k.indexOf(SAVOIR.prefixe) === 0);
-  DB.prelire(cles);
-  const l = await Promise.all(cles.map(k => DB.get(k, null)));
-  return l.filter(e => e && e.id && e.titre && !e.supprimee);
+  /* Un lot de lecture : hors d'un dessin d'écran (la loupe s'ouvre depuis la
+     barre), prelire() ne regroupe rien sans lui, et chaque entrée partait en
+     requête séparée. */
+  const n = DB.ouvrirLot();
+  try {
+    const cles = (await DB.list(SAVOIR.prefixe)).filter(k => k.indexOf(SAVOIR.prefixe) === 0);
+    DB.prelire(cles);
+    const l = await Promise.all(cles.map(k => DB.get(k, null)));
+    return l.filter(e => e && e.id && e.titre && !e.supprimee);
+  } finally { DB.fermerLot(n); }
 }
 
 /* Les fiches de la Bibliothèque (config.js) entrent dans la recherche telles
@@ -90,10 +96,12 @@ function svIndexer(docs) {
   }));
 }
 
-/* Un mot cherché de 3 lettres ou plus trouve aussi le début d'un mot
-   (« allerg » → « allergene ») ; plus court, il doit être exact (« 4 », « dlc »). */
-const svTouche = (m, mots) => mots.some(w => w === m || (m.length >= 3 && w.indexOf(m) === 0));
-const svCompte = (m, mots) => mots.reduce((n, w) => n + (w === m || (m.length >= 3 && w.indexOf(m) === 0) ? 1 : 0), 0);
+/* Un mot cherché de 4 lettres ou plus trouve aussi le début d'un mot
+   (« allerg » → « allergene ») ; plus court, il doit être exact (« 4 », « dlc »,
+   « kit »). */
+const svVa = (w, m) => w === m || (m.length >= 4 && w.indexOf(m) === 0);
+const svTouche = (m, mots) => mots.some(w => svVa(w, m));
+const svCompte = (m, mots) => mots.reduce((n, w) => n + (svVa(w, m) ? 1 : 0), 0);
 
 function svChercher(index, q) {
   const mots = svMots(q).filter((m, i, a) => a.indexOf(m) === i);
@@ -134,7 +142,7 @@ function svSurligner(texte, mots) {
   return String(texte || '').split(/(\s+)/).map(bout => {
     if (!bout.trim()) return esc(bout);
     const n = svNorm(bout).split(' ').filter(Boolean).map(svRacine);
-    const touche = mots.length && n.some(w => mots.some(m => w === m || (m.length >= 3 && w.indexOf(m) === 0)));
+    const touche = mots.length && n.some(w => mots.some(m => svVa(w, m)));
     return touche ? '<mark>' + esc(bout) + '</mark>' : esc(bout);
   }).join('');
 }
@@ -145,7 +153,7 @@ function svExtrait(texte, mots) {
   const w = brut.split(' ');
   let i = w.findIndex(x => {
     const n = svNorm(x).split(' ').filter(Boolean).map(svRacine);
-    return n.some(y => mots.some(m => y === m || (m.length >= 3 && y.indexOf(m) === 0)));
+    return n.some(y => mots.some(m => svVa(y, m)));
   });
   if (i < 0) i = 0;
   const debut = Math.max(0, i - 8), fin = Math.min(w.length, debut + 30);
@@ -160,17 +168,28 @@ async function svNoterManque(q) {
   const t = String(q || '').trim().slice(0, 120);
   if (t.length < 3 || _svDejaNote[svNorm(t)]) return;
   _svDejaNote[svNorm(t)] = 1;
-  try { await DB.patch(SAVOIR.prefixeMq + today(), {}, { questions:[{ q:t, at:nowISO() }] }); }
+  /* Sans heure ni nom : le jour est dans la clé. Une heure exacte, croisée
+     avec la pointeuse, dirait qui a posé la question. */
+  try { await DB.patch(SAVOIR.prefixeMq + today(), {}, { questions:[{ q:t }] }); }
   catch (e) { /* une question non notée n'empêche rien */ }
 }
 
-async function svLireManques() {
-  const cles = (await DB.list(SAVOIR.prefixeMq)).filter(k => k.indexOf(SAVOIR.prefixeMq) === 0);
+/* Ménage des questions de plus de 30 jours, en base et sur l'iPad. Il part
+   à chaque ouverture de la loupe (une fois par jour et par appareil) : une
+   question n'est écrite que depuis la loupe, donc rien ne peut s'accumuler
+   sans que le ménage passe. */
+let _svPurgeLe = '';
+async function svPurgerManques(cles) {
+  _svPurgeLe = today();
   const limite = addD(today(), -SAVOIR.joursMq);
+  cles = cles || (await DB.list(SAVOIR.prefixeMq)).filter(k => k.indexOf(SAVOIR.prefixeMq) === 0);
   const vieilles = cles.filter(k => k.slice(SAVOIR.prefixeMq.length) < limite);
-  /* Le ménage se fait à la lecture par un manager : rien ne garde plus de 30 jours. */
-  if (svEstManager()) vieilles.forEach(k => DB.del(k));
-  const gardees = cles.filter(k => vieilles.indexOf(k) < 0);
+  vieilles.forEach(k => DB.del(k));
+  return cles.filter(k => vieilles.indexOf(k) < 0);
+}
+
+async function svLireManques() {
+  const gardees = await svPurgerManques();
   DB.prelire(gardees);
   const docs = await Promise.all(gardees.map(k => DB.get(k, null)));
   const vus = {}, out = [];
@@ -178,16 +197,19 @@ async function svLireManques() {
     const n = svNorm(x.q);
     if (!n) return;
     if (vus[n]) { vus[n].n++; return; }
-    vus[n] = { q:x.q, n:1, at:x.at };
+    vus[n] = { q:x.q, n:1 };
     out.push(vus[n]);
   }));
-  return out.sort((a, b) => (b.n - a.n) || String(b.at).localeCompare(String(a.at)));
+  return out.sort((a, b) => b.n - a.n);
 }
 
 /* ---------------------------------------------------------------------------
    La loupe
    ------------------------------------------------------------------------ */
 let _svIndex = null;
+/* Index gardé 5 minutes : « Retour » depuis une entrée ne relit pas tout.
+   Remis à zéro à chaque écriture de ce module. */
+let _svLuA = 0;
 
 async function ouvrirLoupe(qInitiale) {
   let q = qInitiale || '';
@@ -196,11 +218,12 @@ async function ouvrirLoupe(qInitiale) {
     '<p class="sub">Procédures, DLC, recettes, allergènes et fiches de la boutique.</p>' +
     '<div class="champ"><input type="search" id="sv-q" data-autofocus enterkeyhint="search" ' +
     'autocomplete="off" aria-label="Que cherchez-vous ?" placeholder="Ex. DLC cake au frais" value="' + esc(q) + '"></div>' +
+    '<p class="mini" style="margin-top:-6px">Pas de nom de client ni de collègue : les recherches sans résultat sont gardées 30 jours, sans votre nom.</p>' +
     '<div id="sv-res" aria-live="polite"><div class="vide">Un instant…</div></div>' +
     '<div class="actions"><button class="btn clair" data-fermer>Fermer</button></div>');
   /* Fiches tout de suite, base de la boutique dès qu'elle est lue. */
   const fiches = svFiches();
-  if (!_svIndex) _svIndex = svIndexer(fiches);
+  if (!_svIndex) { _svIndex = svIndexer(fiches); _svLuA = 0; }
   let derniere = null;
   const afficher = () => {
     const zone = $('#sv-res');
@@ -240,17 +263,24 @@ async function ouvrirLoupe(qInitiale) {
   };
   /* Une question sans réponse n'est notée qu'une fois la saisie finie
      (Entrée, sortie du champ ou fermeture), pas à chaque lettre. */
-  const noterSiVide = () => { if (derniere && !derniere.n) svNoterManque(derniere.q); };
+  /* Tant que la base n'est pas lue, l'index ne tient que les fiches : une
+     question à laquelle la base répond serait notée à tort. */
+  let baseLue = false;
+  const noterSiVide = () => { if (baseLue && derniere && !derniere.n) svNoterManque(derniere.q); };
   let minuteur = null;
   const champ = $('#sv-q');
   champ.oninput = () => { clearTimeout(minuteur); minuteur = setTimeout(afficher, 120); };
   champ.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(minuteur); afficher(); noterSiVide(); champ.blur(); } };
   champ.onchange = noterSiVide;
   afficher();
+  if (_svPurgeLe !== today()) svPurgerManques().catch(() => {});
+  if (_svIndex && Date.now() - _svLuA < 5 * 60000) { baseLue = true; return; }
   try {
     const base = await lireSavoir();
     _svIndex = svIndexer(base.concat(fiches));
+    _svLuA = Date.now();
   } catch (e) { /* hors ligne sans copie locale : les fiches suffisent */ }
+  baseLue = true;
   if ($('#sv-q') === champ) afficher();
 }
 
@@ -353,8 +383,7 @@ function ouvrirFormulaireSavoir(pre, apres) {
       await DB.patch(svCle(pre.id), { supprimee:true, at:nowISO() });
       _svIndex = null;
       toast('Info supprimée');
-      closeSheet();
-      if (STATE.view === 'savoir') rendre('savoir');
+      fin();
     },
     () => ouvrirFormulaireSavoir(pre, apres));
 }
@@ -448,9 +477,15 @@ function ouvrirImportSavoir() {
     const b = $('#sv-io');
     b.disabled = true;
     let n = 0;
+    const vus = {};
     for (const e of l) {
-      const id = svIdImport(e);
-      await DB.patch(svCle(id), Object.assign({}, e, { id:id, par:STATE.user.prenom, at:nowISO(), supprimee:false,
+      /* Deux « ## » de même titre dans une catégorie : deux entrées, pas une
+         qui écrase l'autre. Une entrée supprimée à la main n'est pas
+         réactivée par un réimport (le drapeau n'est pas touché). */
+      let id = svIdImport(e);
+      vus[id] = (vus[id] || 0) + 1;
+      if (vus[id] > 1) id += '-' + vus[id];
+      await DB.patch(svCle(id), Object.assign({}, e, { id:id, par:STATE.user.prenom, at:nowISO(),
         importe:nomFichier || 'texte collé' }));
       n++;
       b.textContent = n + ' / ' + l.length + '…';
@@ -476,6 +511,7 @@ V.savoir = async function () {
   if (STATE.view !== 'savoir') return;
   const fiches = svFiches();
   _svIndex = svIndexer(base.concat(fiches));
+  _svLuA = Date.now();
   const cats = base.map(e => e.categorie || 'Sans catégorie').filter((c, i, a) => a.indexOf(c) === i)
     .sort((a, b) => a.localeCompare(b, 'fr'));
 
