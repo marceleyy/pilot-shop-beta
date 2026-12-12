@@ -4462,6 +4462,8 @@ function confirmerOuverture(r) {
        showSheet, qui seul branche [data-fermer] — le bouton ne faisait rien. */
     const annuler = () => { fini = true; closeSheet(); resolve(false); };
     let enCours = false;
+    /* Bac déjà averti « moins de 7 h à l'armoire » : le second appui passe. */
+    let avertiArmoire = '';
     /* Feuille refermée par le voile, Échap ou le retour du téléphone : seul
        le bouton Annuler répondait, et l'appelant attendait pour toujours —
        en mode chaîne, la liste des ouvertures ne se redessinait plus. */
@@ -4658,6 +4660,18 @@ function confirmerOuverture(r) {
         if (dest === 'vitrine' && orig === 'm13' && !bacArmoire() &&
             !(/^\d{4}-\d{2}-\d{2}$/.test(jourM13) && jourM13 <= today())) {
           return toast('Indiquez la date de sortie du −20', 'erreur');
+        }
+        /* Fiche f04 : au moins 7 h à l'armoire −13 avant la vitrine, sinon la
+           glace est trop dure. Rappel, pas blocage : un second appui passe
+           (même principe que la température à la réception). */
+        const b7 = dest === 'vitrine' ? bacArmoire() : null;
+        /* Heure dans le futur (iPad qui avance) : comptée comme 0 h. */
+        const depuis = b7 && b7.at ? Math.max(0, (Date.now() - new Date(b7.at).getTime()) / 3600e3) : NaN;
+        if (b7 && !isNaN(depuis) && depuis < 7 && avertiArmoire !== b7.id) {
+          avertiArmoire = b7.id;
+          const hh = Math.floor(depuis), mm = Math.floor((depuis - hh) * 60);
+          return toast('À l’armoire depuis ' + hh + ' h ' + String(mm).padStart(2, '0') +
+            ' seulement (7 h minimum). Validez encore pour forcer.', 'erreur');
         }
       }
       /* Le bac repris de l'armoire garde le lot noté à son entrée. */
