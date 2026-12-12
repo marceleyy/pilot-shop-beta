@@ -3047,7 +3047,7 @@ function vueAutorisee(id) {
   const role = STATE.user && STATE.user.role;
   if (!role || role === 'manager') return true;
   /* Ouverts depuis Réglages, hors menu : réservés au manager. */
-  if (['parametres', 'catalogue'].indexOf(id) >= 0) return false;
+  if (['parametres', 'catalogue', 'cklistes'].indexOf(id) >= 0) return false;
   const de = r => (TABS[r] || []).map(t => t.id).concat(MENU_PLUS[r] || []);
   return de('manager').indexOf(id) < 0 || de(role).indexOf(id) >= 0;
 }

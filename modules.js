@@ -12,7 +12,8 @@
    PAGES.reception  = { titre:'Réception',   sous:'Livraison, DLC et stock fermé' };
 PAGES.stock      = { titre:'Stock réel', sous:'Ce qui reste en chambre froide' };
 PAGES.inventaire = { titre:'Faire l’inventaire', sous:'Compter ce qui est physiquement là' };
-PAGES.catalogue  = { titre:'Catalogues', sous:'Sec et chambre froide' };
+PAGES.catalogue  = { titre:'Produits Amorino', sous:'Toute la gamme : activez ce que la boutique vend' };
+PAGES.cklistes   = { titre:'Check-lists', sous:'Les lignes que la boutique garde, et les siennes' };
 PAGES.parametres = { titre:'Réglages', sous:'Tâches, horaires, unités froides et catalogues' };
 /* Un seul endroit pour paramétrer : Réglages réunit l'ancien Back-office
    (tâches, horaires, unités froides) et les deux catalogues. */
@@ -892,14 +893,45 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
    /* =============================================================================
       F. MA JOURNÉE — check-listes officielles
       ========================================================================== */
+   /* Check-lists choisies par la boutique, sous « catalogue:checklists » :
+      { retirees:[id], actives:[id], ajouts:[{ id, phase, t, cree, par }] }.
+      retirees : lignes d'usine que le manager a retirées ; actives : lignes
+      officielles facultatives (option:true) qu'il a activées ; ajouts : ses
+      propres lignes. Les étapes obligatoires (relevé, caisse) restent. */
+   let _ckBoutique = { retirees:[], actives:[], ajouts:[] };
+   function normCkBoutique(m) {
+     m = (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+     return { retirees: Array.isArray(m.retirees) ? m.retirees : [],
+              actives:  Array.isArray(m.actives)  ? m.actives  : [],
+              ajouts:   Array.isArray(m.ajouts)
+                ? m.ajouts.filter(a => a && /^[\w-]{1,40}$/.test(String(a.id)) && a.t && CHECKLISTS[a.phase])
+                    .map(a => Object.assign({}, a, { t: String(a.t).slice(0, 120) })) : [] };
+   }
+   /* Une erreur de lecture garde le dernier choix connu. */
+   async function chargerChecklistsBoutique() {
+     try { _ckBoutique = normCkBoutique(await DB.get('catalogue:checklists', null)); } catch (e) {}
+     return _ckBoutique;
+   }
+   function ligneCkActive(t, ck) {
+     if (t.obligatoire) return true;
+     if (t.option) return ck.actives.indexOf(t.id) >= 0;
+     return ck.retirees.indexOf(t.id) < 0;
+   }
+
    function tachesChecklist(phase, jour) {
      const j = jourISO(jour);
      const mois = +String(jour).slice(5, 7);
      /* Cette ligne ne connaissait que deux phases : tout ce qui n'était pas
         « fermeture » retombait sur « ouverture ». La liste du service existait
         bien, mais on affichait celle de l'ouverture à sa place. */
-     const src = CHECKLISTS[phase];
-     if (!src) return [];
+     const src0 = CHECKLISTS[phase];
+     if (!src0) return [];
+     /* Choix de la boutique (Réglages › Check-lists) : lignes officielles
+        retirées ou activées, lignes ajoutées en fin de liste. */
+     const ck = _ckBoutique;
+     const ajouts = ck.ajouts.filter(a => a.phase === phase).map(a => ({ id:a.id, t:a.t, perso:true }));
+     const src = src0.map((b, i) => ({ bloc: b.bloc,
+       taches: b.taches.filter(t => ligneCkActive(t, ck)).concat(i === src0.length - 1 ? ajouts : []) }));
      return src.map(b => ({
        bloc: b.bloc,
        taches: b.taches.filter(t =>
@@ -917,7 +949,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
    STATE.phase = STATE.phase || phaseCourante();
    /* Toutes les lectures de l'écran en une fois (voir DB.prelire). */
    DB.prelire(clesEtatJour(j).concat(['checklist:' + j, 'preuves:' + j, 'releve',
-     'stock:inventaire', 'stock:mois', 'stock:sec']));
+     'stock:inventaire', 'stock:mois', 'stock:sec', 'catalogue:checklists']));
    const e = await etatJour(j);
    const rec = await DB.get('checklist:' + j, {});
    const preuves = (await DB.get('preuves:' + j, [])).filter(p => !p.supprime);
@@ -984,6 +1016,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      const phase = STATE.phase === 'service' ? 'service' : STATE.phase;
      /* Le service a désormais sa propre liste : réassort, remontée des glaces,
         remplissage des biberons et des sucres. Elle était vide jusqu'ici. */
+     await chargerChecklistsBoutique();
      const blocs = tachesChecklist(phase, j);
      /* Recomptage déclenché par un écart de stock : il s'ajoute à la journée
         au lieu d'attendre que quelqu'un pense à ouvrir l'écran Stock. */
@@ -1009,7 +1042,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      const clichés = preuves.filter(p => p.tache === t.id);
      const preuve = clichés[0];
      const lie = etatLie(t, phase);
-     const besoinPhoto = PREUVE.actif &&
+     const besoinPhoto = PREUVE.actif && !t.sansPhoto &&
      (PREUVE.tachesObligatoires.indexOf(t.id) >= 0 ||
      (PREUVE.hebdoObligatoire && (t.jours || t.joursSauf || t.async)));
      /* Une étape liée n'est cochée que si l'action a vraiment eu lieu. */
@@ -1150,7 +1183,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      $$('[data-t]').forEach(b => b.onclick = async () => {
      const id = b.dataset.t, actif = !b.parentElement.classList.contains('on');
      const tache = blocs.reduce((a, bl) => a.concat(bl.taches), []).filter(t => t.id === id)[0] || {};
-     const besoinPhoto = PREUVE.actif &&
+     const besoinPhoto = PREUVE.actif && !tache.sansPhoto &&
      (PREUVE.tachesObligatoires.indexOf(id) >= 0 ||
         (PREUVE.hebdoObligatoire && (tache.jours || tache.joursSauf || tache.async)));
     if (actif && besoinPhoto && !preuves.filter(p => p.tache === id)[0]) {
@@ -2201,6 +2234,12 @@ V.parametres = async function () {
       '<button class="btn clair bloc" id="hb-ouvrir" style="margin-top:14px">Organiser la semaine</button>' +
       '<button class="btn clair bloc" id="hb-resp" style="margin-top:8px">Attribuer les responsables</button>', 'solide') +
 
+    /* Même gabarit que la carte du dessus : le détail vit sur sa page. */
+    carte(entete('✅', 'Check-lists', 'Ouverture, service et fermeture.') +
+      '<p class="mini">Gardez ou retirez les lignes officielles, activez celles de la formation ' +
+      'qui vous manquent et ajoutez les vôtres. Le relevé des températures et la caisse restent obligatoires.</p>' +
+      '<button class="btn clair bloc" id="ck-ouvrir" style="margin-top:14px">Choisir les lignes</button>', 'solide') +
+
     /* Horaires et fermeture temporaire dans la même carte : le manager cherchait
        la fermeture à côté des horaires et ne voyait pas la carte suivante. */
     carte(entete('🕐', 'Horaires et fermeture', 'Bornes des phases de la journée, congés et intersaison.') +
@@ -2322,6 +2361,7 @@ V.parametres = async function () {
   });
 
   $('#hb-ouvrir').onclick = organiserSemaine;
+  $('#ck-ouvrir').onclick = () => rendre('cklistes');
   $('#hb-resp').onclick   = attribuerResponsables;
   $$('[data-asyn]').forEach(b => b.onclick = () => modifierAsynchrone(b.dataset.asyn));
   $('#asyn-ajout').onclick = () => modifierAsynchrone(null);
@@ -3213,9 +3253,9 @@ function formulaireAnomalie() {
          /* Même gabarit que « Tâches hebdomadaires » et « Horaires » (entête,
             texte, bouton pleine largeur). Le catalogue reste sur sa propre
             page : déplié ici, il rallongeait trop les Réglages. */
-         carte(entete('📦', 'Catalogues', 'Sec et chambre froide : produits utilisés ou non, prix, stock minimum.') +
-           '<p class="mini">L’inventaire, la réception, la valeur du stock et les écarts les lisent.</p>' +
-           '<button class="btn clair bloc" data-go="catalogue" style="margin-top:14px">Ouvrir les catalogues</button>', 'solide'));
+         carte(entete('📦', 'Produits Amorino', 'Toute la gamme : cherchez un produit, activez-le ou désactivez-le pour la boutique.') +
+           '<p class="mini">Prix et stock minimum au même endroit. L’inventaire, la réception, la valeur du stock et les écarts les lisent.</p>' +
+           '<button class="btn clair bloc" data-go="catalogue" style="margin-top:14px">Ouvrir les produits</button>', 'solide'));
        $$('#page [data-go]').forEach(b => b.onclick = () => rendre(b.dataset.go));
      }
      const page = $('#page');
@@ -3315,3 +3355,131 @@ function formulaireAnomalie() {
          majBandeau(); toast('File vidée'); rendre('reglages');
        });
    };
+/* =============================================================================
+   CHECK-LISTS DE LA BOUTIQUE (manager)
+   Une page par phase, comme le catalogue : chaque ligne officielle se garde ou
+   se retire, les lignes facultatives de la formation s'activent, et le manager
+   ajoute les siennes. Enregistré à chaque changement, relu juste avant.
+   ========================================================================== */
+V.cklistes = async function () {
+  if (!STATE.user || STATE.user.role !== 'manager') {
+    $('#page').innerHTML = vide('', 'Réservé au manager.'); return;
+  }
+  let ck;
+  try { ck = normCkBoutique(await DB.get('catalogue:checklists', null)); }
+  catch (e) { $('#page').innerHTML = vide('', 'Check-lists illisibles, réessayez.'); return; }
+  _ckBoutique = ck;
+  let phase = CHECKLISTS[STATE.ckPhase] ? STATE.ckPhase : 'ouverture';
+  const nrm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const JRS = ['', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+  const precision = t => [
+    t.obligatoire ? 'obligatoire' : '',
+    t.option ? 'formation officielle, facultative' : '',
+    t.jours ? 'le ' + t.jours.map(x => JRS[x]).join(', ') : '',
+    t.mois ? 'saison froide' : ''].filter(Boolean).join(' · ');
+  const nbActives = p => CHECKLISTS[p].reduce((s, b) => s + b.taches.filter(t => ligneCkActive(t, ck)).length, 0) +
+    ck.ajouts.filter(a => a.phase === p).length;
+
+  /* Relu juste avant d'écrire : un autre manager garde ses choix. */
+  let enCours = false;
+  const ecrire = async modif => {
+    if (enCours) { toast('Un instant, enregistrement en cours'); return false; }
+    enCours = true;
+    try {
+      const frais = normCkBoutique(await DB.get('catalogue:checklists', null));
+      modif(frais);
+      await DB.set('catalogue:checklists', frais);
+      ck = _ckBoutique = frais;
+      return true;
+    } catch (e) {
+      toast('Enregistrement impossible, réessayez', 'erreur');
+      return false;
+    } finally { enCours = false; }
+  };
+
+  const dessiner = () => {
+    const lignes = CHECKLISTS[phase].reduce((a, b) => a.concat(b.taches), []);
+    const perso = ck.ajouts.filter(a => a.phase === phase);
+    $('#vue-actions').innerHTML = '';
+    $('#page').innerHTML =
+      '<div class="tseg">' + PHASES.filter(p => CHECKLISTS[p.id]).map(p => {
+        const n = nbActives(p.id);
+        return '<button class="' + (p.id === phase ? 'on' : '') + '" data-ckph="' + p.id + '">' +
+          '<span class="tsl">' + esc(p.label) + '</span><small>' + n + ' ' + accord(n, 'ligne') + '</small></button>';
+      }).join('') + '</div>' +
+      '<input type="search" id="ck-rech" placeholder="Chercher une ligne" autocomplete="off" aria-label="Chercher une ligne">' +
+      '<p class="cs" style="margin-top:12px">Cochée : la ligne apparaît dans Ma journée. Les étapes obligatoires ne se retirent pas.</p>' +
+      carte('<div class="cat-liste">' + lignes.map(t => {
+        const on = ligneCkActive(t, ck);
+        const pr = precision(t);
+        return '<div class="cat-ligne' + (on ? '' : ' off') + '" data-q="' + esc(nrm(t.t)) + '">' +
+          '<label class="cat-nom"><input type="checkbox" data-ck="' + esc(t.id) + '"' + (on ? ' checked' : '') +
+          (t.obligatoire ? ' disabled' : '') + '><span>' + esc(t.t) +
+          (pr ? '<small class="mini">' + esc(pr) + '</small>' : '') + '</span></label></div>';
+      }).join('') + '</div>', 'solide') +
+      '<div class="entete" style="margin-top:16px"><h3>Lignes de la boutique</h3></div>' +
+      carte((perso.length
+        ? '<div class="cat-liste">' + perso.map(a =>
+            '<div class="cat-ligne" data-q="' + esc(nrm(a.t)) + '"><span class="cat-nom"><span>' + esc(a.t) +
+            '<small class="mini">ajoutée' + (a.par ? ' par ' + esc(a.par) : '') + '</small></span></span>' +
+            '<button class="btn clair sm" data-cksupp="' + esc(a.id) + '" aria-label="Retirer cette ligne" title="Retirer cette ligne">✕</button></div>').join('') + '</div>'
+        : '<p class="mini">Aucune ligne ajoutée pour cette phase.</p>') +
+        '<div class="champ" style="margin-top:12px"><label class="f" for="ck-txt">Nouvelle ligne</label>' +
+        '<input type="text" id="ck-txt" maxlength="120" placeholder="Ex. : Arroser les plantes de la terrasse"></div>' +
+        '<button class="btn menthe bloc" id="ck-ajout" style="margin-top:10px">+ Ajouter à la check-list</button>', 'solide');
+    brancher();
+  };
+
+  const brancher = () => {
+    $$('[data-ckph]').forEach(b => b.onclick = () => { phase = STATE.ckPhase = b.dataset.ckph; dessiner(); });
+    $('#ck-rech').oninput = e => {
+      const q = nrm(e.target.value.trim());
+      $$('#page [data-q]').forEach(r => { r.style.display = !q || r.dataset.q.indexOf(q) >= 0 ? '' : 'none'; });
+    };
+    $$('[data-ck]').forEach(i => i.onchange = async () => {
+      const id = i.dataset.ck;
+      const t = CHECKLISTS[phase].reduce((a, b) => a.concat(b.taches), []).filter(x => x.id === id)[0];
+      if (!t || t.obligatoire) return;
+      const on = i.checked;
+      i.disabled = true;
+      const ok = await ecrire(m => {
+        const ret = new Set(m.retirees), act = new Set(m.actives);
+        if (t.option) { if (on) act.add(id); else act.delete(id); }
+        else { if (on) ret.delete(id); else ret.add(id); }
+        m.retirees = [...ret]; m.actives = [...act];
+      });
+      if (!ok) i.checked = !on;
+      i.disabled = false;
+      i.closest('.cat-ligne').classList.toggle('off', !i.checked);
+      if (!ok) return;
+      toast(on ? 'Ligne ajoutée à Ma journée' : 'Ligne retirée de Ma journée');
+      /* Le compteur de l'onglet suit. */
+      const n = $('[data-ckph="' + phase + '"] small');
+      if (n) { const c = nbActives(phase); n.textContent = c + ' ' + accord(c, 'ligne'); }
+    });
+    $('#ck-ajout').onclick = async () => {
+      const txt = $('#ck-txt').value.trim().replace(/\s+/g, ' ').slice(0, 120);
+      if (!txt) return toast('Écrivez la ligne à ajouter', 'erreur');
+      const ok = await ecrire(m => {
+        m.ajouts.push({ id: 'ck_' + uid(), phase: phase, t: txt, cree: nowISO(), par: STATE.user.prenom });
+      });
+      if (!ok) return;
+      try { await feed('ok', STATE.user.prenom + ' a ajouté à la check-list : ' + txt); } catch (e) {}
+      toast('Ligne ajoutée');
+      dessiner();
+    };
+    $$('[data-cksupp]').forEach(b => b.onclick = () => {
+      const a = ck.ajouts.filter(x => x.id === b.dataset.cksupp)[0];
+      if (!a) return;
+      confirmer('Retirer cette ligne ?', a.t + ' : elle disparaît de Ma journée. Les jours déjà cochés restent dans l’historique.',
+        'Retirer', async () => {
+          if (await ecrire(m => { m.ajouts = m.ajouts.filter(x => x.id !== a.id); })) {
+            toast('Ligne retirée');
+            dessiner();
+          }
+        });
+    });
+  };
+
+  dessiner();
+};

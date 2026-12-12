@@ -2791,7 +2791,7 @@ V.catalogue = async function () {
         '<div class="entete cat-tete"><h3>' + esc(g.nom) + '</h3><span class="cat-col">Minimum</span></div>' +
         carte('<div class="cat-liste">' + g.l.map(x => {
           const a = val(brouillon.actif, x.cr, actifInit);
-          return '<div class="cat-ligne' + (a ? '' : ' off') + '" data-q="' + esc(nrm(x.nom + ' ' + x.grp)) + '">' +
+          return '<div class="cat-ligne' + (a ? '' : ' off') + '" data-on="' + (a ? 1 : 0) + '" data-q="' + esc(nrm(x.nom + ' ' + x.grp)) + '">' +
             '<label class="cat-nom"><input type="checkbox" data-act="' + esc(x.cr) + '"' + (a ? ' checked' : '') +
             '><span>' + esc(x.nom) + '</span></label>' + champMin(x.cs, x.nom) + '</div>';
         }).join('') + '</div>') + '</div>').join('');
@@ -2802,7 +2802,7 @@ V.catalogue = async function () {
     const avecDecl = !!((r.variantesToutes && r.variantesToutes.length) || (r.variantes && r.variantes.length));
     const lignes = r.masque ? [] : (avecDecl ? (r.variantes || []) : ['']);
     const nbRet = (r.variantesRetirees || []).length;
-    return '<div data-q="' + esc(nrm([r.nom, r.sec].concat(r.variantesToutes || r.variantes || []).join(' '))) + '">' + carte(
+    return '<div data-on="' + (r.masque ? 0 : 1) + '" data-q="' + esc(nrm([r.nom, r.sec].concat(r.variantesToutes || r.variantes || []).join(' '))) + '">' + carte(
       '<div class="rang"><div style="flex:1;min-width:0">' +
       '<b' + (r.masque ? ' style="text-decoration:line-through;opacity:.5"' : '') + '>' + esc(r.nom) + '</b>' +
       '<div class="mini">' + esc(r.unite) + (r.decimal === false ? ' · entiers' : ' · demi possible') +
@@ -2840,6 +2840,7 @@ V.catalogue = async function () {
     }).join('');
 
   let partie = STATE.cataloguePartie === 'sec' ? 'sec' : 'froid';
+  let filtre = ['on', 'off'].indexOf(STATE.catalogueFiltre) >= 0 ? STATE.catalogueFiltre : 'tous';
 
   /* Une fiche ouverte relit le catalogue en rentrant : les saisies en cours
      seraient perdues sans prévenir. */
@@ -2874,6 +2875,11 @@ V.catalogue = async function () {
           '<span class="tsl">' + x[1] + '</span><small>' + x[2] + '</small></button>').join('') +
       '</div>' +
       '<input type="search" id="ct-rech" placeholder="Chercher un produit" autocomplete="off" aria-label="Chercher un produit">' +
+      /* Filtre de la gamme : tout, ce que la boutique vend, ce qu'elle a retiré. */
+      '<div class="tseg" id="ct-filtre" style="margin-top:8px">' +
+      [['tous', 'Toute la gamme'], ['on', 'Activés'], ['off', 'Désactivés']].map(x =>
+        '<button class="' + (x[0] === filtre ? 'on' : '') + '" data-filtre="' + x[0] + '"><span class="tsl">' + x[1] + '</span></button>').join('') +
+      '</div>' +
       '<div id="ct-corps">' + (partie === 'froid' ? blocFroid() : blocSec()) + '</div>' +
       '<div class="cat-barre" id="ct-barre" hidden><span id="ct-nb"></span>' +
       '<button class="btn clair sm" id="ct-annul">Annuler</button>' +
@@ -2892,6 +2898,7 @@ V.catalogue = async function () {
       const k = i.dataset.act;
       if (i.checked === actifInit(k)) delete brouillon.actif[k]; else brouillon.actif[k] = i.checked;
       i.closest('.cat-ligne').classList.toggle('off', !i.checked);
+      i.closest('.cat-ligne').dataset.on = i.checked ? '1' : '0';
       majBarre();
     });
     $$('[data-metro]').forEach(i => i.onchange = () => {
@@ -2899,13 +2906,25 @@ V.catalogue = async function () {
       if (i.checked === metroInit(k)) delete brouillon.metro[k]; else brouillon.metro[k] = i.checked;
       majBarre();
     });
-    $('#ct-rech').oninput = e => {
-      const q = nrm(e.target.value.trim());
-      $$('#ct-corps [data-q]').forEach(r => { r.style.display = !q || r.dataset.q.indexOf(q) >= 0 ? '' : 'none'; });
+    /* Recherche et filtre ensemble. Une ligne sans data-on (prix des bacs)
+       n'est ni activée ni désactivée : elle ne s'affiche qu'avec « Toute la gamme ». */
+    const filtrer = () => {
+      const q = nrm($('#ct-rech').value.trim());
+      $$('#ct-corps [data-q]').forEach(r => {
+        const okF = filtre === 'tous' || r.dataset.on === (filtre === 'on' ? '1' : '0');
+        r.style.display = okF && (!q || r.dataset.q.indexOf(q) >= 0) ? '' : 'none';
+      });
       $$('#ct-corps .cat-groupe, #ct-corps .card.solide').forEach(g => {
-        g.style.display = !q || $$('[data-q]', g).some(r => r.style.display !== 'none') ? '' : 'none';
+        g.style.display = (!q && filtre === 'tous') || $$('[data-q]', g).some(r => r.style.display !== 'none') ? '' : 'none';
       });
     };
+    $('#ct-rech').oninput = filtrer;
+    $$('[data-filtre]').forEach(b => b.onclick = () => {
+      filtre = STATE.catalogueFiltre = b.dataset.filtre;
+      $$('[data-filtre]').forEach(x => x.classList.toggle('on', x === b));
+      filtrer();
+    });
+    filtrer();
     $('#ct-annul').onclick = () => {
       brouillon.prix = {}; brouillon.min = {}; brouillon.actif = {}; brouillon.metro = {};
       enCours = false;

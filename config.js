@@ -1573,14 +1573,31 @@ const HEBDO = {
 const CHECKLISTS = {
   ouverture: [
     { bloc: 'Ouverture de la boutique', taches: [
+      /* option:true = ligne de la check-list officielle (formation 2025-2026)
+         que le manager active ou non pour sa boutique (Réglages › Check-lists).
+         Sans option : active par défaut, le manager peut la retirer, sauf les
+         étapes obligatoires (relevé, caisse). */
+      { id:'o13', t:'Déverrouiller l’alarme, allumer les lumières, la radio et la caisse', option:true },
       { id:'o01', t:'Se mettre en tenue et retirer tous les bijoux' },
+      { id:'o14', t:'Se laver les mains', option:true },
       { id:'o03', t:'Relever les températures des unités froides', lien:'temp', obligatoire:true },
       { id:'o04', t:'Nettoyer les vitrines, puis les allumer', fiche:'f01' },
+      { id:'o18', t:'Inox des vitrines au Bactalim : laisser agir 15 min, rincer et sécher', minuteur:900, option:true },
+      { id:'o19', t:'Nettoyer les plexiglas des vitrines', option:true },
+      { id:'o24', t:'Nettoyer et désinfecter les couvercles des bacs', option:true },
       { id:'o05', t:'Installer la terrasse' },
       { id:'o06', t:'Passer le balai et la serpillière dans la boutique' },
       { id:'o07', t:'Nettoyer les ustensiles dans le bac en inox' },
+      { id:'o23', t:'Nettoyer le stoppeur, le store, les portes et les tablettes de livraison', option:true },
+      { id:'o25', t:'Désinfecter le plan de travail au Bactalim (5 min)', minuteur:300, option:true },
+      { id:'o17', t:'Mettre des lavettes neuves rose, jaune et bleue', jours:[1,3,6], sansPhoto:true, option:true },
+      { id:'o20', t:'Rincer l’Aeroccino, la machine à frappé et leurs ustensiles', option:true },
       { id:'o08', t:'Allumer la crêpière et le gaufrier' },
+      { id:'o21', t:'Contrôler la chantilly de la veille (DLC 2 jours)', option:true },
       { id:'o09', t:'Préparer la chantilly', fiche:'f03' },
+      { id:'o15', t:'Sortir les coulis du frigo et vérifier leur DLC', option:true },
+      { id:'o16', t:'Sortir les cakes, cookies et tartes et vérifier leur DLC', option:true },
+      { id:'o22', t:'Mettre en premier les bacs entamés la veille, étiquette vers le fond', option:true },
       { id:'o10', t:'Mettre les glaces dans la vitrine' },
       { id:'o11', t:'Compter le fond de caisse', lien:'caisse', obligatoire:true },
       /* Ajoutée le 11/12/2026 : kit allergène complet, point CRITIQUE de l'audit. */
@@ -1606,18 +1623,30 @@ const CHECKLISTS = {
      ne correspondait pas au déroulé réel. Ordre relevé en boutique. */
   fermeture: [
     { bloc: 'Fermeture', taches: [
+      { id:'f18', t:'Transférer des bacs du −20 °C si nécessaire', option:true },
       { id:'f01', t:'Ajouter les quarts de glace' },
       { id:'f02', t:'Nettoyer les bacs de glace' },
       { id:'f03', t:'Ranger les glaces et macarons dans l’armoire froide −13 °C' },
       { id:'f04', t:'Éteindre la vitrine et nettoyer les surfaces en inox' },
+      { id:'f19', t:'Nettoyer vitres, cloches et vitrines (produit vitre, papier à usage unique)', option:true },
+      { id:'f20', t:'Préparer les bains de Bactalim pour les ustensiles et les lavettes', option:true },
       { id:'f05', t:'Nettoyer la machine à chantilly' },
       { id:'f06', t:'Éteindre les appareils à crêpes et gaufres' },
       { id:'f07', t:'Mettre les ustensiles dans le grand bac en inox avec du Bactalim' },
       { id:'f08', t:'Nettoyer la machine à café' },
       { id:'f09', t:'Nettoyer la machine à milk-shake' },
+      /* Actives d'office : les tâches hebdo r02 et r04 renvoient à la fermeture. */
+      { id:'f23', t:'Nettoyer la machine à frappé et les gobelets inox' },
+      { id:'f22', t:'Éteindre et nettoyer le lave-spatules', option:true },
+      { id:'f24', t:'Nettoyer l’évier' },
+      { id:'f26', t:'Mettre les lavettes en bain, par couleur', option:true },
       { id:'f10', t:'Ranger la terrasse et fermer le store' },
+      { id:'f25', t:'Nettoyer les tables et les assises', option:true },
+      { id:'f21', t:'Fermer les portes de la boutique', option:true },
       { id:'f11', t:'Vider les poubelles intérieures et extérieures' },
       { id:'f12', t:'Nettoyer les surfaces en marbre noir et l’inox des frigos : portes, joints, poignées' },
+      { id:'f27', t:'Passer le balai ou l’aspirateur', option:true },
+      { id:'f28', t:'Vérifier que les frigos sont bien fermés', option:true },
       /* Ces deux-là ne se cochent pas à la main : elles se constatent quand
          l'action a réellement eu lieu dans son écran. */
       { id:'f13', t:'Compter le fond de caisse et clôturer la journée', lien:'caisse', obligatoire:true },
@@ -1626,6 +1655,7 @@ const CHECKLISTS = {
          passage au froid chaque nuit qui donne 5 j aux cakes (DLC_RULES). */
       { id:'f17', t:'Remettre cakes, cookies, tartes et coulis au frigo positif' },
       { id:'f15', t:'Éteindre la lumière' },
+      { id:'f29', t:'Éteindre la climatisation, mettre l’alarme et fermer à clé', option:true },
       /* Saison froide seulement : la machine ne tourne pas l'été. */
       { id:'f16', t:'Nettoyer la machine à chocolat chaud', mois:[10,11,12,1,2,3] }
     ]}
