@@ -167,6 +167,10 @@ const DLC_RULES = {
   topping:              { h: 60 * 24,  label: 'Toppings',                   zone: 'ambiant' },
   amarena:              { h: 30 * 24,  label: 'Topping Amarena 0/+4 °C',    zone: 'positif' },
   panettone:            { h: 4 * 24,   label: 'Panettone en tranches',      zone: 'ambiant' },
+  /* Créations glacées : même durée que les gelati, une règle chacune pour
+     que leurs ouvertures ne s'écrasent pas (clé a_<règle>). */
+  angelo:               { h: 10 * 24,  label: 'Angelo −13 °C',              zone: 'negatif' },
+  dado:                 { h: 10 * 24,  label: 'Dado al gelato −13 °C',      zone: 'negatif' },
   tiramisu:             { h: 5 * 24,   label: 'Tiramisu individuel 0/+4 °C (décongélation comprise)', zone: 'positif' },
   choco_cup:            { h: 48,       label: 'Choco-cups 0/+4 °C',         zone: 'positif' },
   chocolat_fontaine:    { h: 24,       label: 'Chocolat de la fontaine (70 °C)', zone: 'ambiant' },
@@ -1341,9 +1345,9 @@ const FAMILLES_PRODUIT = [
     unite:'pot',    unites:'pots', saveurs:['Traditionnel','Pistache','Gianduja'] },
   { id:'panettone',    libelle:'Panettone',          parfums:false, dlc:'panettone',
     unite:'panettone', unites:'panettones' },
-  { id:'angelo',       libelle:'Angelo (gâteau glacé 8-10 personnes)', parfums:false, dlc:'gelato',
+  { id:'angelo',       libelle:'Angelo (gâteau glacé 8-10 personnes)', parfums:false, dlc:'angelo',
     unite:'gâteau', unites:'gâteaux' },
-  { id:'dado',         libelle:'Dado al gelato',     parfums:false, dlc:'gelato',
+  { id:'dado',         libelle:'Dado al gelato',     parfums:false, dlc:'dado',
     unite:'boîte',  unites:'boîtes' },
   { id:'chantilly',    libelle:'Chantilly',          parfums:false, dlc:'chantilly',
     unite:'brique', unites:'briques', lieu:'sec', refSec:'creme' },
