@@ -4555,10 +4555,12 @@ function ouvrirPremierePeriode() {
        const heures = DLC_RULES[regle].h;
        const limite = limiteDLC(v.ouv, heures);
        const resteH = Math.round((limite - Date.now()) / 3600e3);
-       /* Mois lus en plus des deux habituels : seulement ce qui est encore
-          dans sa DLC. Les vieux bacs jamais déclarés finis restent cachés,
-          comme avant, au lieu de revenir en rouge. */
-       if (resteH < 0 && lus.indexOf(source[cle]) < lus.length - 2) return;
+       /* Mois lus en plus des deux habituels : on écarte ce qui a expiré
+          avant le début du mois précédent. Les vieux bacs jamais déclarés
+          finis restent cachés, comme avant ; un macaron (90 j) qui vient
+          d'expirer passe bien en rouge. */
+       if (resteH < 0 && lus.indexOf(source[cle]) < lus.length - 2 &&
+           limite < new Date(lus[lus.length - 2] + '-01T00:00:00')) return;
        const part = resteH / heures;
        const c = resteH < 0 ? 'rouge'
                : resteH <= seuilOrangeHeures(heures) ? 'orange' : 'vert';

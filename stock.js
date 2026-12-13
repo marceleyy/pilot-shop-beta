@@ -4276,7 +4276,8 @@ V.lots = async function () {
   const ouvertures = parPartie[partie];
   /* Par défaut, seuls les produits encore là : ouverts, ni finis ni jetés
      (même source que le Frigo, calculFIFO). Un produit à DLC dépassée reste
-     listé tant qu'il n'est pas retiré. L'historique des ouvertures reste à un
+     listé tant qu'il n'est pas retiré (sauf vieux lot expiré avant le mois
+     précédent, caché comme au Frigo). L'historique des ouvertures reste à un
      appui ; le registre imprimé lit « lots: » et n'est pas touché. */
   const histo = STATE.lotsVue === 'histo';
   const fifo = await calculFIFO(monthKey(today()), 4).catch(() => []);
