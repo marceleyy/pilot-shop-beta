@@ -1818,6 +1818,7 @@ V.caisse = async function () {
       /* Revalidation d'un comptage déjà signé, corrigé ou non : l'ancienne
          signature et les anciens montants vont au journal et restent dans la
          fiche (p_corrections), au lieu d'être écrasés sans trace. */
+      bouton.textContent = 'Enregistrement…';
       const avant = r[p + 'avant'] ||
         (r[p + 'valide'] ? Object.assign({ valeurs:instantane(mo) }, r[p + 'valide']) : null);
       r[mo + '_valide'] = { par:STATE.user.prenom, id:STATE.user.id, at:nowISO() };
