@@ -34,12 +34,12 @@ const SAVOIR = {
   resultats: 12,
   joursMq: 30,
   texteMax: 20000,
-  suggestions: ['DLC cake', 'kit allergène', 'Bactalim', 'chantilly', 'poids Classico', 'température livraison'],
+  suggestions: ['Recettes', 'Boissons', 'DLC cake', 'kit allergène', 'Bactalim', 'chantilly', 'poids Classico', 'température livraison'],
   /* Mots qui ne disent rien de ce qu'on cherche. « dlc », « 0 », « 4 » restent. */
   vides: ('le la les l un une des du de d au aux a et ou en dans sur pour par avec sans ' +
     'est sont ce cet cette ces se sa son ses mon ma mes ton ta tes on il elle je tu nous vous ' +
     'que qui quoi quel quelle quels quelles comment combien quand faut doit dois peut ' +
-    'y ne pas plus c j qu s t n m').split(' ')
+    'y ne pas plus c j qu s t n m preparation preparer prepare faire fait').split(' ')
 };
 
 const svCle = id => SAVOIR.prefixe + id;
@@ -54,8 +54,16 @@ function svNorm(s) {
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
 const svRacine = m => (m.length > 3 && /[sx]$/.test(m) ? m.slice(0, -1) : m);
+/* Deux orthographes, un seul mot : « espresso » trouve les fiches
+   « expresso », et l'inverse. Appliqué au texte comme à la question. */
+const SV_ALIAS = { espresso:'expresso', ristreto:'ristretto', capuccino:'cappuccino', cappucino:'cappuccino',
+  frappuccino:'frappe' };
+const svAlias = m => (Object.prototype.hasOwnProperty.call(SV_ALIAS, m) ? SV_ALIAS[m] : m);
 function svMots(s) {
-  return svNorm(s).split(' ').filter(m => m && SAVOIR.vides.indexOf(m) < 0).map(svRacine);
+  /* Mot vide tel quel (« dans », « nous ») ou une fois au singulier
+     (« préparations ») : écarté. */
+  const vide = m => SAVOIR.vides.indexOf(m) >= 0;
+  return svNorm(s).split(' ').filter(m => m && !vide(m) && !vide(svRacine(m))).map(svRacine).map(svAlias);
 }
 
 /* ---------------------------------------------------------------------------
@@ -79,6 +87,7 @@ async function lireSavoir() {
 function svFiches() {
   return (typeof FICHES === 'undefined' ? [] : FICHES).map(f => ({
     id: 'fiche-' + f.id, fiche: f.id, titre: f.titre,
+    recette: f.cat === 'Cafétéria' || /recette/i.test(f.titre),
     categorie: 'Bibliothèque · ' + f.cat, source: 'Fiche de la Bibliothèque',
     texte: [f.resume].concat(f.etapes || [],
       f.securite ? ['Sécurité : ' + f.securite] : [],
@@ -86,12 +95,24 @@ function svFiches() {
   }));
 }
 
+/* Une recette : fiche de la Cafétéria, fiche ou entrée dont le titre ou la
+   catégorie parle de recette (« Recettes et poids » de la base importée). Le
+   mot « recette » s'ajoute alors à sa catégorie : « recette cappuccino »
+   trouve la fiche, et « recettes » seul les liste toutes. */
+const svEstRecette = d => !!d.recette || /recett/.test(svNorm((d.categorie || '') + ' ' + (d.titre || '')));
+/* Une boisson : fiche de la Cafétéria, ou titre qui nomme une boisson.
+   « boissons » seul les liste toutes, comme « recettes ». */
+const SV_BOISSONS = /\b(boisson|cafe|expresso|espresso|ristretto|americano|cappuccino|latte|macchiato|the|matcha|chocolat chaud|milkshake|shake|frappe|affogato|sorbet drink|smoothie|limonade)(?![a-z])/;
+const svEstBoisson = d => (d.fiche ? /Caf[ée]t[ée]ria/.test(d.categorie || '') : false) ||
+  SV_BOISSONS.test(svNorm(d.titre).split(' ').map(svRacine).join(' '));
+
 /* Index préparé une fois par ouverture de la loupe. */
 function svIndexer(docs) {
   return docs.map(d => ({
     d: d,
     t: svMots(d.titre),
-    c: svMots((d.categorie || '') + ' ' + (d.source || '')),
+    c: svMots((d.categorie || '') + ' ' + (d.source || '') + (svEstRecette(d) ? ' recette' : '') +
+      (svEstBoisson(d) ? ' boisson' : '')),
     x: svMots(d.texte)
   }));
 }
@@ -99,17 +120,38 @@ function svIndexer(docs) {
 /* Un mot cherché de 4 lettres ou plus trouve aussi le début d'un mot
    (« allerg » → « allergene ») ; plus court, il doit être exact (« 4 », « dlc »,
    « kit »). */
-const svVa = (w, m) => w === m || (m.length >= 4 && w.indexOf(m) === 0);
+/* Le féminin aussi : « chaude » trouve « chaud », « glacee » trouve « glace ». */
+const svVa = (w, m) => w === m || (m.length >= 4 && w.indexOf(m) === 0) ||
+  (w.length >= 4 && m.length === w.length + 1 && m.charAt(w.length) === 'e' && m.indexOf(w) === 0);
 const svTouche = (m, mots) => mots.some(w => svVa(w, m));
 const svCompte = (m, mots) => mots.reduce((n, w) => n + (svVa(w, m) ? 1 : 0), 0);
+
+/* Mots-thèmes : seuls, ils listent tout le thème ; à côté d'autres mots, ils
+   ne font que pousser le thème en tête (« recette crêpe » doit parler de
+   crêpe, pas lister toutes les recettes). */
+const SV_THEMES = { recette: d => svEstRecette(d), boisson: d => svEstBoisson(d) };
+const svEstTheme = m => Object.prototype.hasOwnProperty.call(SV_THEMES, m);
 
 function svChercher(index, q) {
   const mots = svMots(q).filter((m, i, a) => a.indexOf(m) === i);
   if (!mots.length) return { mots:[], liste:[] };
-  /* Au moins la moitié des mots : « combien de temps tiramisu » trouve le
-     tiramisu même si « temps » n'est pas écrit. Le tri met en tête ce qui
-     contient le plus de mots cherchés. */
-  const exige = Math.max(1, Math.ceil(mots.length / 2));
+  const themes = mots.filter(svEstTheme);
+  /* « recettes » ou « boissons » seul : tout le thème ; les deux : les
+     recettes de boissons. Par
+     ordre alphabétique, sans la limite de 12 résultats. Les « recettes CB »
+     de la clôture de caisse ne sont pas des recettes. */
+  if (themes.length === mots.length) {
+    const parTitre = (a, b) => String(a.titre).localeCompare(String(b.titre), 'fr');
+    return { mots:mots, liste:index.map(e => e.d)
+      .filter(d => themes.every(m => SV_THEMES[m](d))).sort(parTitre).map(d => ({ d:d })) };
+  }
+  return { mots:mots, liste:svClasser(index, mots, mots.filter(m => !svEstTheme(m))).slice(0, SAVOIR.resultats) };
+}
+
+/* Au moins la moitié des mots comptés : « combien de temps tiramisu »
+   trouve le tiramisu même si « temps » n'est pas écrit. */
+function svClasser(index, mots, comptes) {
+  const exige = Math.max(1, Math.ceil(comptes.length / 2));
   /* Un mot rare pèse plus qu'un mot courant : dans « combien de temps
      tiramisu », c'est « tiramisu » qui compte, pas « temps ». */
   const touche = (m, e) => svTouche(m, e.t) || svTouche(m, e.c) || svTouche(m, e.x);
@@ -123,7 +165,7 @@ function svChercher(index, q) {
     let trouves = 0, couverture = 0, score = 0;
     mots.forEach(m => {
       const dansT = svTouche(m, e.t), dansC = svTouche(m, e.c), nX = Math.min(3, svCompte(m, e.x));
-      if (dansT || dansC || nX) { trouves++; couverture += poids[m]; }
+      if ((dansT || dansC || nX) && comptes.indexOf(m) >= 0) { trouves++; couverture += poids[m]; }
       score += poids[m] * ((dansT ? 6 : 0) + (dansC ? 2 : 0) + nX);
     });
     if (trouves >= exige) liste.push({ d:e.d, couverture:couverture, score:score });
@@ -132,7 +174,7 @@ function svChercher(index, q) {
      Cakes avant une entrée qui contient « frais » dans son texte. */
   liste.sort((a, b) => (b.score - a.score) || (b.couverture - a.couverture) ||
     String(a.d.titre).localeCompare(String(b.d.titre), 'fr'));
-  return { mots:mots, liste:liste.slice(0, SAVOIR.resultats) };
+  return liste;
 }
 
 /* Texte échappé, mots cherchés surlignés. On découpe le texte d'origine en
@@ -141,7 +183,7 @@ function svChercher(index, q) {
 function svSurligner(texte, mots) {
   return String(texte || '').split(/(\s+)/).map(bout => {
     if (!bout.trim()) return esc(bout);
-    const n = svNorm(bout).split(' ').filter(Boolean).map(svRacine);
+    const n = svNorm(bout).split(' ').filter(Boolean).map(svRacine).map(svAlias);
     const touche = mots.length && n.some(w => mots.some(m => svVa(w, m)));
     return touche ? '<mark>' + esc(bout) + '</mark>' : esc(bout);
   }).join('');
@@ -152,7 +194,7 @@ function svExtrait(texte, mots) {
   const brut = String(texte || '').replace(/\s+/g, ' ').trim();
   const w = brut.split(' ');
   let i = w.findIndex(x => {
-    const n = svNorm(x).split(' ').filter(Boolean).map(svRacine);
+    const n = svNorm(x).split(' ').filter(Boolean).map(svRacine).map(svAlias);
     return n.some(y => mots.some(m => svVa(y, m)));
   });
   if (i < 0) i = 0;
@@ -284,14 +326,134 @@ async function ouvrirLoupe(qInitiale) {
   if ($('#sv-q') === champ) afficher();
 }
 
-/* Une entrée en entier, avec sa source. */
+/* ---------------------------------------------------------------------------
+   Mise en forme d'une fiche ou d'une entrée : la même pour la loupe, l'écran
+   Base de connaissances et la Bibliothèque. Un bloc de texte se lisait mal
+   au comptoir : on en tire un résumé, des étapes numérotées, des sections,
+   des quantités en gras et des alertes en couleur.
+   ------------------------------------------------------------------------ */
+
+/* Quantités et durées à repérer d'un coup d'œil (10 jours, J+9, −13, 70 °C,
+   0/+4, 5 ml, 2 × 50 g…), et mots qui interdisent. */
+/* Fin de mot qui connaît les accents (\b ne les connaît pas : « 20 h »
+   aurait été pris dans « 20 hébergements »). Lookahead seulement : un
+   vieux Safari d'iPad ne lit pas les lookbehind. */
+const SV_FIN = "(?![\\wÀ-ÿ’'])";
+const SV_QTE = '(?:J\\+\\d+|0\\/\\+4|−\\d+(?:[.,]\\d+)?(?:\\s?°C)?|\\d+(?:[.,]\\d+)?(?:\\s?[×x]\\s?\\d+)?\\s?' +
+  '(?:°C|%|jours?' + SV_FIN + '|heures?' + SV_FIN + '|(?:h|min(?:utes?)?)(?:\\s?\\d+(?:\\s?s)?)?' + SV_FIN +
+  '|mois' + SV_FIN + '|semaines?' + SV_FIN + '|secondes?' + SV_FIN + '|s' + SV_FIN + '|kg' + SV_FIN + '|g' + SV_FIN +
+  '|ml' + SV_FIN + '|cl' + SV_FIN + '|L' + SV_FIN + '|cm' + SV_FIN + '|mm' + SV_FIN + '))';
+const SV_NON = '(?:[Nn]e\\s+jamais|[Jj]amais|JAMAIS|[Ii]nterdite?s?|INTERDITE?S?|[Oo]bligatoires?|[Cc]ritiques?|CRITIQUES?|KO)';
+const svRegexForme = new RegExp('(' + SV_QTE + ')|(^|[^\\wÀ-ÿ])(' + SV_NON + ')' + SV_FIN, 'g');
+const svRegexAlerte = new RegExp('(^|[^\\wÀ-ÿ])' + SV_NON + SV_FIN);
+
+function svEnrichir(texte, mots) {
+  const t = String(texte || ''), m = mots || [];
+  let html = '', i = 0, r;
+  svRegexForme.lastIndex = 0;
+  while ((r = svRegexForme.exec(t))) {
+    if (r[1]) {
+      html += svSurligner(t.slice(i, r.index), m) + '<b class="fx-q">' + svSurligner(r[1], m) + '</b>';
+    } else {
+      const debut = r.index + r[2].length;
+      html += svSurligner(t.slice(i, debut), m) + '<b class="fx-non">' + svSurligner(r[3], m) + '</b>';
+    }
+    i = svRegexForme.lastIndex;
+    if (r[0] === '') svRegexForme.lastIndex++;
+  }
+  return html + svSurligner(t.slice(i), m);
+}
+
+/* « Rose : contact avec les aliments » → libellé en gras, puis le reste. */
+const svRegexCle = /^([^:]{1,42}?)\s:\s+(.+)$/;
+function svLigneHtml(l, mots) {
+  const k = svRegexCle.exec(l);
+  return k ? '<b>' + svEnrichir(k[1], mots) + '</b> : ' + svEnrichir(k[2], mots) : svEnrichir(l, mots);
+}
+
+/* Plusieurs « clé : valeur » collées dans une phrase : une par ligne. */
+function svDeplier(lignes) {
+  const out = [];
+  lignes.forEach(l => {
+    if ((l.match(/\s:\s/g) || []).length >= 2) {
+      /* Sans lookbehind : les iPad sous un vieux Safari ne le lisent pas. */
+      const morceaux = l.split(/\.\s+(?=[A-ZÀ-Ý0-9−])/);
+      morceaux.forEach((x, i) => { x = x.trim(); if (x) out.push(i < morceaux.length - 1 ? x + '.' : x); });
+    } else out.push(l);
+  });
+  return out;
+}
+
+const svBoite = (cls, icone, titre, corps) =>
+  '<div class="alerte ' + cls + ' fx-boite"><span class="ai" aria-hidden="true">' + icone + '</span><div>' +
+  (titre ? '<b>' + esc(titre) + '</b>' : '') + '<p>' + corps + '</p></div></div>';
+
+const svEtapes = (liste, mots) => '<ol class="fx-etapes">' + liste.map((x, i) =>
+  '<li><span class="fx-n" aria-hidden="true">' + (i + 1) + '</span><span class="fx-t">' + svLigneHtml(x, mots) + '</span></li>').join('') + '</ol>';
+
+/* Étapes qui ouvrent une autre section : « Après usage : … ». */
+/* Seulement ce qui vient après les étapes : une « Avant : » sortie de la
+   liste aurait changé l'ordre de lecture. */
+const svRegexSection = /^(après usage|après le service|à la fermeture)\s:\s+(.+)$/i;
+
+function ficheHtml(f, mots) {
+  const etapes = [], sections = [];
+  (f.etapes || []).forEach(x => {
+    const s = svRegexSection.exec(x);
+    if (s) sections.push({ titre:s[1].charAt(0).toUpperCase() + s[1].slice(1), texte:s[2] });
+    else etapes.push(x);
+  });
+  return '<h2 id="sheet-titre">' + svSurligner(f.titre, mots || []) + '</h2>' +
+    '<div class="fx-meta">' + pastille('n', f.cat) + (f.duree ? pastille('ciel', f.duree) : '') + '</div>' +
+    (f.resume ? '<p class="fx-lead">' + svEnrichir(f.resume, mots) + '</p>' : '') +
+    (etapes.length ? '<h3 class="fx-h">Étapes</h3>' + svEtapes(etapes, mots) : '') +
+    sections.map(s => '<h3 class="fx-h">' + esc(s.titre) + '</h3><div class="card fx-bloc">' + svEnrichir(s.texte, mots) + '</div>').join('') +
+    (f.securite ? svBoite('warn', '!', 'Sécurité', svEnrichir(f.securite, mots)) : '') +
+    (f.validite ? svBoite('info', '⏱', 'Validité', svEnrichir(f.validite, mots)) : '');
+}
+
+/* Une entrée de la base : texte libre, tel que tapé ou importé. */
+function entreeHtml(d, mots) {
+  const lignes = svDeplier(String(d.texte || '').split('\n').map(l => l.trim()).filter(Boolean));
+  let html = '', i = 0;
+  /* Première ligne en résumé, si c'est une phrase et pas une valeur. */
+  if (lignes.length > 1 && !svRegexCle.test(lignes[0]) && !/^•/.test(lignes[0]) && !svRegexAlerte.test(lignes[0])) {
+    html += '<p class="fx-lead">' + svEnrichir(lignes[0], mots) + '</p>';
+    i = 1;
+  }
+  const corps = [];
+  for (; i < lignes.length; i++) {
+    const l = lignes[i];
+    const type = /^•/.test(l) ? 'puce' : svRegexCle.test(l) ? 'cle' : svRegexAlerte.test(l) ? 'alerte' : 'texte';
+    const der = corps[corps.length - 1];
+    if (der && der.type === type && type !== 'alerte') der.l.push(l);
+    else corps.push({ type:type, l:[l] });
+  }
+  corps.forEach(b => {
+    if (b.type === 'puce') html += '<ul class="fx-puces">' + b.l.map(x => '<li>' + svLigneHtml(x.replace(/^•\s*/, ''), mots) + '</li>').join('') + '</ul>';
+    else if (b.type === 'cle') html += '<div class="fx-kv">' + b.l.map(x => {
+      const k = svRegexCle.exec(x);
+      return '<div class="fx-kr"><span class="fx-k">' + svEnrichir(k[1], mots) + '</span><span class="fx-v">' + svEnrichir(k[2], mots) + '</span></div>';
+    }).join('') + '</div>';
+    else if (b.type === 'alerte') html += svBoite('warn', '!', '', svEnrichir(b.l[0], mots));
+    else html += b.l.map(x => '<p class="fx-p">' + svEnrichir(x, mots) + '</p>').join('');
+  });
+  return '<h2 id="sheet-titre">' + svSurligner(d.titre, mots || []) + '</h2>' +
+    '<div class="fx-meta">' + pastille('n', d.categorie || 'Sans catégorie') + '</div>' + html;
+}
+
+/* Une fiche de la Bibliothèque, ouverte depuis la Bibliothèque. */
+function montrerFiche(f) {
+  showSheet(ficheHtml(f, []) + '<div class="actions"><button class="btn clair" data-fermer>Fermer</button></div>');
+}
+
+/* Une entrée (ou une fiche trouvée par la loupe) en entier, avec sa source. */
 function svMontrer(d, mots, retour) {
   const peutModifier = svEstManager() && !d.fiche;
+  const f = d.fiche && typeof FICHES !== 'undefined' ? FICHES.filter(x => x.id === d.fiche)[0] : null;
   showSheet(
-    '<h2 id="sheet-titre">' + esc(d.titre) + '</h2>' +
-    '<p class="sub">' + esc(d.categorie || 'Sans catégorie') + '</p>' +
-    '<div class="card" style="white-space:pre-line;line-height:1.55">' + svSurligner(d.texte, mots || []) + '</div>' +
-    '<p class="mini" style="margin-top:10px">Source : ' + esc(d.source || 'non précisée') +
+    (f ? ficheHtml(f, mots || []) : entreeHtml(d, mots || [])) +
+    '<p class="mini fx-source">Source : ' + esc(d.source || 'non précisée') +
     (d.par ? ' · ajoutée par ' + esc(d.par) : '') +
     (d.at ? ' le ' + esc(fmtDC(isoOf(new Date(d.at)))) : '') + '</p>' +
     '<div class="actions">' +
@@ -322,7 +484,35 @@ function svPoserBouton() {
     'color:var(--cacao,#3b2a20);box-shadow:0 0 0 1px rgba(0,0,0,.08)}' +
     '#loupe:active{transform:scale(.93)}' +
     '@media(max-width:600px){#loupe{order:2;margin-left:0}}' +
-    '#sheet-corps mark{background:#f7e3a1;color:inherit;border-radius:3px;padding:0 1px}';
+    '#sheet-corps mark{background:#f7e3a1;color:inherit;border-radius:3px;padding:0 1px}' +
+    /* Fiches et entrées mises en forme */
+    '.fx-meta{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 14px}' +
+    '.fx-lead{font-size:16.5px;line-height:1.5;font-weight:550;color:var(--chocolat,#4a2f1d);' +
+    'background:var(--porcelaine,#fffaf3);border-left:4px solid var(--or,#c9a96a);border-radius:12px;padding:12px 14px;margin:0 0 6px}' +
+    '.fx-h{font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--noisette,#8a6a4f);margin:18px 0 8px}' +
+    '.fx-etapes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}' +
+    '.fx-etapes li{display:flex;gap:12px;align-items:flex-start;background:var(--porcelaine,#fffaf3);' +
+    'border:1px solid var(--filet,rgba(0,0,0,.08));border-radius:14px;padding:11px 13px;line-height:1.45;font-size:15px}' +
+    '.fx-n{flex:0 0 auto;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;' +
+    'background:var(--chocolat,#4a2f1d);color:#fff;font-weight:700;font-size:13.5px}' +
+    '.fx-t{flex:1;min-width:0;padding-top:3px}' +
+    '.fx-bloc{line-height:1.5;font-size:15px}' +
+    '.fx-kv{background:var(--porcelaine,#fffaf3);border:1px solid var(--filet,rgba(0,0,0,.08));border-radius:14px;overflow:hidden;margin:10px 0}' +
+    '.fx-kr{display:flex;gap:12px;padding:10px 13px;font-size:15px;line-height:1.4}' +
+    '.fx-kr + .fx-kr{border-top:1px solid var(--filet,rgba(0,0,0,.08))}' +
+    '.fx-k{flex:0 0 38%;font-weight:650;color:var(--chocolat,#4a2f1d)}' +
+    '.fx-v{flex:1;min-width:0}' +
+    '.fx-puces{margin:10px 0;padding-left:20px;line-height:1.5;font-size:15px}' +
+    '.fx-p{margin:8px 0;line-height:1.5;font-size:15px}' +
+    '.fx-boite{margin-top:12px}' +
+    /* Dans une alerte, <b> est un titre en bloc : les quantités et les
+       « jamais » restent dans la phrase. */
+    '.fx-boite p{font-size:15px;line-height:1.45;opacity:1}' +
+    '.fx-boite p b{display:inline;font-size:inherit;line-height:inherit}' +
+    '.fx-q{font-weight:700;color:var(--chocolat,#4a2f1d);white-space:nowrap}' +
+    '.fx-non{font-weight:700;color:var(--corail-d,#c25850)}' +
+    '.fx-source{margin-top:14px}' +
+    '@media(max-width:600px){.fx-k{flex-basis:42%}}';
   document.head.appendChild(st);
 }
 svPoserBouton();
