@@ -647,6 +647,7 @@ const FICHES = [
       'Vegan : lait d’avoine et sorbets uniquement, sans wafer.',
       'Sorbet drink : 150 ml d’eau à la place du lait.',
       'Affogato caffè : 80 g de glace dans le petit gobelet, un expresso de 40 ml.',
+      'Affogato cioccolato : 80 g de glace et un chocolat chaud.',
     ],
     securite: 'Allergènes : lait, ceux des parfums, le wafer (gluten, lait, œufs) et les croquants noisette (fruits à coque). Toujours vérifier la page Allergènes avant de servir.',
     validite: 'À la commande, jamais à l’avance.'
@@ -679,16 +680,20 @@ const FICHES = [
      simple, double et déca, thés en sachet, chocolat en poudre 220 g. Le
      matcha n'y figure pas : il n'existe que comme ligne ajoutée par un
      manager (m_matcha_a17). Une fiche par boisson, pour qu'on la suive
-     pas à pas au comptoir. */
+     pas à pas au comptoir.
+     13/12/2026 : volumes recalés sur la formation interne (espresso 40 ml,
+     ristretto 22 ml, double 80 ml ; cappuccino et latte macchiato au
+     ristretto double ; matcha en concentré) et fiche des cafés glacés. */
   {
-    id: 'f07', cat: 'Cafétéria', titre: 'Expresso, double, déca et allongé', icone: '☕', duree: '1 min',
-    resume: 'Une capsule par café, préparé à la commande.',
+    id: 'f07', cat: 'Cafétéria', titre: 'Expresso, ristretto, double, déca et americano', icone: '☕', duree: '1 min',
+    resume: 'Expresso 40 ml, ristretto 22 ml, double expresso 80 ml, double ristretto 44 ml.',
     etapes: [
       'À l’ouverture, allumer la machine et faire couler un cycle à vide pour la chauffer.',
-      'Poser le gobelet sous la tête : expresso pour un simple ou un déca, petit pour un double ou un allongé.',
-      'Insérer la capsule : simple pour l’expresso et l’allongé, double pour le double, déca pour le déca.',
-      'Lancer la touche courte (environ 40 ml) ; pour un double, environ 80 ml.',
-      'Allongé : verser d’abord l’eau chaude dans le gobelet, puis couler le café dessus.',
+      'Poser le gobelet sous la tête : expresso pour un simple, un ristretto ou un déca, petit pour un double ou un americano.',
+      'Insérer la capsule : simple pour l’expresso et le ristretto, double pour le double et l’americano, déca pour le déca.',
+      'Expresso : 40 ml. Ristretto : 22 ml. Double expresso : 80 ml. Double ristretto : 44 ml.',
+      'Americano (allongé) : remplir d’abord le gobelet d’eau chaude aux 8/10, puis couler un double expresso dessus.',
+      'Lait d’avoine possible à la place du lait dans toutes les boissons lactées.',
       'Éjecter la capsule, servir avec une bûchette de sucre et une serviette.'
     ],
     securite: 'Gobelet brûlant : le tenir par la bague. Vider le bac à capsules et l’égouttoir chaque soir.',
@@ -696,44 +701,43 @@ const FICHES = [
   },
   {
     id: 'f09', cat: 'Cafétéria', titre: 'Cappuccino', icone: '☕', duree: '2 min',
-    resume: 'Un tiers de café, deux tiers de lait mousseux.',
+    resume: 'Un ristretto double (44 ml) et du lait moussé.',
     etapes: [
-      'Verser environ 120 ml de lait froid dans le pichet propre.',
-      'Faire mousser le lait jusqu’à une mousse fine et brillante, sans le faire bouillir.',
-      'Couler un expresso (1 capsule simple) dans le gobelet moyen.',
+      'Purger la buse vapeur, puis verser le lait froid dans le pichet propre.',
+      'Faire mousser le lait buse en surface jusqu’à une mousse fine et brillante, sans le faire bouillir.',
+      'Couler un ristretto double (44 ml) dans le gobelet moyen.',
       'Verser le lait sur le café en retenant la mousse, puis finir par la mousse sur le dessus.',
       'Saupoudrer de chocolat en poudre si le client le souhaite.',
-      'Rincer et essuyer aussitôt le mousseur ou la buse vapeur.'
+      'Purger la buse vapeur, puis l’essuyer aussitôt.'
     ],
     securite: 'Allergène : lait. Ne jamais remousser un lait déjà chauffé.',
     validite: 'À la commande, jamais à l’avance.'
   },
   {
-    id: 'f10', cat: 'Cafétéria', titre: 'Café latte', icone: '☕', duree: '2 min',
-    resume: 'Plus de lait que le cappuccino, une fine couche de mousse.',
+    id: 'f10', cat: 'Cafétéria', titre: 'Latte macchiato et latte gourmand', icone: '☕', duree: '2 min',
+    resume: 'Lait chaud aux 8/10, 1 cm de mousse, puis un ristretto double coulé dessus.',
     etapes: [
-      'Verser environ 200 ml de lait froid dans le pichet propre.',
-      'Chauffer le lait avec peu de mousse, sans le faire bouillir.',
-      'Couler un expresso (1 capsule simple) dans le grand gobelet.',
-      'Verser le lait chaud sur le café, puis une fine couche de mousse.',
-      'Topping sur demande, à ajouter avant le lait.',
-      'Rincer et essuyer aussitôt le mousseur ou la buse vapeur.'
+      'Purger la buse vapeur, puis chauffer le lait froid dans le pichet propre, sans le faire bouillir.',
+      'Latte macchiato : verser le lait chaud jusqu’aux 8/10 du grand gobelet, puis 1 cm de mousse.',
+      'Couler un ristretto double (44 ml) sur le lait : le café traverse la mousse.',
+      'Latte gourmand : 110 ml de lait, 10 g de coulis et 5 g de garniture.',
+      'Purger la buse vapeur, puis l’essuyer aussitôt.'
     ],
     securite: 'Allergène : lait. Ne jamais remousser un lait déjà chauffé.',
     validite: 'À la commande, jamais à l’avance.'
   },
   {
     id: 'f11', cat: 'Cafétéria', titre: 'Thé et matcha latte', icone: '🍵', duree: '4 min',
-    resume: 'Un sachet par thé ; 2 g de poudre par matcha.',
+    resume: 'Un sachet par thé ; matcha : 17 ml de concentré en petit, 35 ml en moyen et grand.',
     etapes: [
       'Thé : poser 1 sachet dans le gobelet petit et verser l’eau chaude, non bouillante.',
       'Infuser 3 min pour le thé vert, 4 min pour les thés noirs et le rooibos, puis retirer le sachet.',
-      'Matcha : mettre 2 g de poudre (1 cuillère doseuse) dans le grand gobelet.',
-      'Ajouter un fond d’eau à 80 °C et fouetter jusqu’à ne plus voir de grumeaux.',
-      'Compléter avec environ 200 ml de lait chauffé et légèrement moussé.',
+      'Concentré de matcha : 20 g de poudre pour 200 ml d’eau dans le biberon (10 g pour 100 ml, 40 g pour 400 ml), bien mélanger, dater.',
+      'Matcha latte : 17 ml de concentré dans le petit gobelet, 35 ml dans le moyen ou le grand.',
+      'Compléter avec le lait chauffé et légèrement moussé.',
       'Servir avec une bûchette de sucre et une serviette ; rincer et essuyer aussitôt le mousseur.'
     ],
-    securite: 'Gobelet brûlant : le tenir par la bague. Allergène lait pour le matcha latte. Ne jamais remousser un lait déjà chauffé.',
+    securite: 'Gobelet brûlant : le tenir par la bague. Allergène lait pour le matcha latte. Ne jamais remousser un lait déjà chauffé. Concentré au frigo 0/+4 °C, 48 h ; poudre ouverte, 2 mois.',
     validite: 'À la commande, jamais à l’avance.'
   },
   {
@@ -746,11 +750,23 @@ const FICHES = [
       'Noter sur la cuve la date et l’heure de préparation et le parfum ; noter sur la fiche de traçabilité le numéro de lot du sachet, la date de préparation et la date du dernier nettoyage.',
       'Laisser en maintien à 70 °C pendant le service, malaxeur en marche. Un litre donne environ 5 chocolats.',
       'Servir au robinet dans le gobelet petit, moyen ou grand ; chantilly sur demande.',
+      'Version vegan : lait d’avoine, parfums noisette, aztèque ou coco, sans wafer (il contient lait et œufs).',
       'Ne jamais compléter une cuve entamée : la terminer, ou la vider avant d’en refaire une.',
       'Cuve terminée, ou au plus tard 24 h après la préparation : vider, laver cuve et malaxeur à l’eau chaude savonneuse, désinfecter au Bactalim 1 %, rincer, sécher.'
     ],
     securite: 'Cuve et robinet brûlants : ne pas ouvrir le couvercle en chauffe. Allergènes : lait, et fruits à coque pour le chocolat noisette.',
     validite: '24 h après la préparation, date affichée sur la cuve. Au-delà, le reste se jette et se déclare en perte.'
+  },
+  {
+    id: 'f20', cat: 'Cafétéria', titre: 'Cafés glacés et espresso frappé', icone: '🧊', duree: '2 min',
+    resume: '70 g de glaçons par café glacé ; espresso frappé : 80 ml de café pour 200 g.',
+    etapes: [
+      'Iced americano, iced latte macchiato et iced latte gourmand : la recette chaude, avec 70 g de glaçons.',
+      'Espresso frappé : 80 ml de café pour 200 g.',
+      'Le soir : machine à glaçons et pelle nettoyées au Bactalim.'
+    ],
+    securite: 'Glaçons pris à la pelle. Sacs de glaçons gardés au −20 °C jusqu’à leur date. Allergène : lait.',
+    validite: 'À la commande, jamais à l’avance.'
   }
 ];
 

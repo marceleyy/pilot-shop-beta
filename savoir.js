@@ -34,12 +34,12 @@ const SAVOIR = {
   resultats: 12,
   joursMq: 30,
   texteMax: 20000,
-  suggestions: ['Recettes', 'DLC cake', 'kit allergène', 'Bactalim', 'chantilly', 'poids Classico', 'température livraison'],
+  suggestions: ['Recettes', 'Boissons', 'DLC cake', 'kit allergène', 'Bactalim', 'chantilly', 'poids Classico', 'température livraison'],
   /* Mots qui ne disent rien de ce qu'on cherche. « dlc », « 0 », « 4 » restent. */
   vides: ('le la les l un une des du de d au aux a et ou en dans sur pour par avec sans ' +
     'est sont ce cet cette ces se sa son ses mon ma mes ton ta tes on il elle je tu nous vous ' +
     'que qui quoi quel quelle quels quelles comment combien quand faut doit dois peut ' +
-    'y ne pas plus c j qu s t n m').split(' ')
+    'y ne pas plus c j qu s t n m preparation preparer prepare faire fait').split(' ')
 };
 
 const svCle = id => SAVOIR.prefixe + id;
@@ -54,8 +54,16 @@ function svNorm(s) {
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
 const svRacine = m => (m.length > 3 && /[sx]$/.test(m) ? m.slice(0, -1) : m);
+/* Deux orthographes, un seul mot : « espresso » trouve les fiches
+   « expresso », et l'inverse. Appliqué au texte comme à la question. */
+const SV_ALIAS = { espresso:'expresso', ristreto:'ristretto', capuccino:'cappuccino', cappucino:'cappuccino',
+  frappuccino:'frappe' };
+const svAlias = m => (Object.prototype.hasOwnProperty.call(SV_ALIAS, m) ? SV_ALIAS[m] : m);
 function svMots(s) {
-  return svNorm(s).split(' ').filter(m => m && SAVOIR.vides.indexOf(m) < 0).map(svRacine);
+  /* Mot vide tel quel (« dans », « nous ») ou une fois au singulier
+     (« préparations ») : écarté. */
+  const vide = m => SAVOIR.vides.indexOf(m) >= 0;
+  return svNorm(s).split(' ').filter(m => m && !vide(m) && !vide(svRacine(m))).map(svRacine).map(svAlias);
 }
 
 /* ---------------------------------------------------------------------------
@@ -92,13 +100,19 @@ function svFiches() {
    mot « recette » s'ajoute alors à sa catégorie : « recette cappuccino »
    trouve la fiche, et « recettes » seul les liste toutes. */
 const svEstRecette = d => !!d.recette || /recett/.test(svNorm((d.categorie || '') + ' ' + (d.titre || '')));
+/* Une boisson : fiche de la Cafétéria, ou titre qui nomme une boisson.
+   « boissons » seul les liste toutes, comme « recettes ». */
+const SV_BOISSONS = /\b(boisson|cafe|expresso|espresso|ristretto|americano|cappuccino|latte|macchiato|the|matcha|chocolat chaud|milkshake|shake|frappe|affogato|sorbet drink|smoothie|limonade)(?![a-z])/;
+const svEstBoisson = d => (d.fiche ? /Caf[ée]t[ée]ria/.test(d.categorie || '') : false) ||
+  SV_BOISSONS.test(svNorm(d.titre).split(' ').map(svRacine).join(' '));
 
 /* Index préparé une fois par ouverture de la loupe. */
 function svIndexer(docs) {
   return docs.map(d => ({
     d: d,
     t: svMots(d.titre),
-    c: svMots((d.categorie || '') + ' ' + (d.source || '') + (svEstRecette(d) ? ' recette' : '')),
+    c: svMots((d.categorie || '') + ' ' + (d.source || '') + (svEstRecette(d) ? ' recette' : '') +
+      (svEstBoisson(d) ? ' boisson' : '')),
     x: svMots(d.texte)
   }));
 }
@@ -106,21 +120,38 @@ function svIndexer(docs) {
 /* Un mot cherché de 4 lettres ou plus trouve aussi le début d'un mot
    (« allerg » → « allergene ») ; plus court, il doit être exact (« 4 », « dlc »,
    « kit »). */
-const svVa = (w, m) => w === m || (m.length >= 4 && w.indexOf(m) === 0);
+/* Le féminin aussi : « chaude » trouve « chaud », « glacee » trouve « glace ». */
+const svVa = (w, m) => w === m || (m.length >= 4 && w.indexOf(m) === 0) ||
+  (w.length >= 4 && m.length === w.length + 1 && m.charAt(w.length) === 'e' && m.indexOf(w) === 0);
 const svTouche = (m, mots) => mots.some(w => svVa(w, m));
 const svCompte = (m, mots) => mots.reduce((n, w) => n + (svVa(w, m) ? 1 : 0), 0);
+
+/* Mots-thèmes : seuls, ils listent tout le thème ; à côté d'autres mots, ils
+   ne font que pousser le thème en tête (« recette crêpe » doit parler de
+   crêpe, pas lister toutes les recettes). */
+const SV_THEMES = { recette: d => svEstRecette(d), boisson: d => svEstBoisson(d) };
+const svEstTheme = m => Object.prototype.hasOwnProperty.call(SV_THEMES, m);
 
 function svChercher(index, q) {
   const mots = svMots(q).filter((m, i, a) => a.indexOf(m) === i);
   if (!mots.length) return { mots:[], liste:[] };
-  /* Au moins la moitié des mots : « combien de temps tiramisu » trouve le
-     tiramisu même si « temps » n'est pas écrit. Le tri met en tête ce qui
-     contient le plus de mots cherchés. */
-  /* « recette » à côté d'autres mots ne fait que pousser les recettes en
-     tête : « recette crêpe » doit parler de crêpe, pas lister toutes les
-     recettes. */
-  const autres = mots.length > 1 ? mots.filter(m => m !== 'recette') : mots;
-  const exige = Math.max(1, Math.ceil(autres.length / 2));
+  const themes = mots.filter(svEstTheme);
+  /* « recettes » ou « boissons » seul : tout le thème ; les deux : les
+     recettes de boissons. Par
+     ordre alphabétique, sans la limite de 12 résultats. Les « recettes CB »
+     de la clôture de caisse ne sont pas des recettes. */
+  if (themes.length === mots.length) {
+    const parTitre = (a, b) => String(a.titre).localeCompare(String(b.titre), 'fr');
+    return { mots:mots, liste:index.map(e => e.d)
+      .filter(d => themes.every(m => SV_THEMES[m](d))).sort(parTitre).map(d => ({ d:d })) };
+  }
+  return { mots:mots, liste:svClasser(index, mots, mots.filter(m => !svEstTheme(m))).slice(0, SAVOIR.resultats) };
+}
+
+/* Au moins la moitié des mots comptés : « combien de temps tiramisu »
+   trouve le tiramisu même si « temps » n'est pas écrit. */
+function svClasser(index, mots, comptes) {
+  const exige = Math.max(1, Math.ceil(comptes.length / 2));
   /* Un mot rare pèse plus qu'un mot courant : dans « combien de temps
      tiramisu », c'est « tiramisu » qui compte, pas « temps ». */
   const touche = (m, e) => svTouche(m, e.t) || svTouche(m, e.c) || svTouche(m, e.x);
@@ -134,20 +165,16 @@ function svChercher(index, q) {
     let trouves = 0, couverture = 0, score = 0;
     mots.forEach(m => {
       const dansT = svTouche(m, e.t), dansC = svTouche(m, e.c), nX = Math.min(3, svCompte(m, e.x));
-      if ((dansT || dansC || nX) && autres.indexOf(m) >= 0) { trouves++; couverture += poids[m]; }
+      if ((dansT || dansC || nX) && comptes.indexOf(m) >= 0) { trouves++; couverture += poids[m]; }
       score += poids[m] * ((dansT ? 6 : 0) + (dansC ? 2 : 0) + nX);
     });
     if (trouves >= exige) liste.push({ d:e.d, couverture:couverture, score:score });
   });
   /* Le score compte d'abord le titre : « DLC cake au frais » met la fiche
      Cakes avant une entrée qui contient « frais » dans son texte. */
-  /* « recettes » seul : toutes les recettes, par ordre alphabétique, sans
-     la limite de 12 résultats. */
-  const toutes = mots.length === 1 && mots[0] === 'recette';
-  const parTitre = (a, b) => String(a.d.titre).localeCompare(String(b.d.titre), 'fr');
-  liste.sort(toutes ? parTitre : (a, b) => (b.score - a.score) || (b.couverture - a.couverture) || parTitre(a, b));
-  /* Les « recettes CB » de la clôture de caisse ne sont pas des recettes. */
-  return { mots:mots, liste:toutes ? liste.filter(x => svEstRecette(x.d)) : liste.slice(0, SAVOIR.resultats) };
+  liste.sort((a, b) => (b.score - a.score) || (b.couverture - a.couverture) ||
+    String(a.d.titre).localeCompare(String(b.d.titre), 'fr'));
+  return liste;
 }
 
 /* Texte échappé, mots cherchés surlignés. On découpe le texte d'origine en
@@ -156,7 +183,7 @@ function svChercher(index, q) {
 function svSurligner(texte, mots) {
   return String(texte || '').split(/(\s+)/).map(bout => {
     if (!bout.trim()) return esc(bout);
-    const n = svNorm(bout).split(' ').filter(Boolean).map(svRacine);
+    const n = svNorm(bout).split(' ').filter(Boolean).map(svRacine).map(svAlias);
     const touche = mots.length && n.some(w => mots.some(m => svVa(w, m)));
     return touche ? '<mark>' + esc(bout) + '</mark>' : esc(bout);
   }).join('');
@@ -167,7 +194,7 @@ function svExtrait(texte, mots) {
   const brut = String(texte || '').replace(/\s+/g, ' ').trim();
   const w = brut.split(' ');
   let i = w.findIndex(x => {
-    const n = svNorm(x).split(' ').filter(Boolean).map(svRacine);
+    const n = svNorm(x).split(' ').filter(Boolean).map(svRacine).map(svAlias);
     return n.some(y => mots.some(m => svVa(y, m)));
   });
   if (i < 0) i = 0;
