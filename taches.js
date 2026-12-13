@@ -27,6 +27,9 @@
 
 PAGES.taches = { titre:'Tâches et réparations', sous:'À faire en boutique, hors procédures' };
 if (MENU_PLUS.manager.indexOf('taches') < 0) MENU_PLUS.manager.unshift('taches');
+/* Ouvert à l'équipe (01/12/2026) : voir les tâches, en ajouter, et faire avancer
+   les siennes ou celles de personne. Modifier et supprimer restent au manager. */
+if (MENU_PLUS.equipe.indexOf('taches') < 0) MENU_PLUS.equipe.unshift('taches');
 
 const TACHES_B = {
   prefixe: 'tache:',
@@ -152,10 +155,11 @@ async function changerStatutTache(id, statut) {
   return t;
 }
 
-/* Le manager touche à tout ; l'équipier, seulement à ce qui lui est assigné. */
+/* Le manager touche à tout ; l'équipier, à ce qui lui est assigné ou à ce
+   qui n'est assigné à personne. */
 function tbPeutAgir(t) {
   if (!STATE.user || !t) return false;
-  return STATE.user.role === 'manager' || (!!t.assigne && t.assigne === STATE.user.id);
+  return STATE.user.role === 'manager' || !t.assigne || t.assigne === STATE.user.id;
 }
 
 /* ---------------------------------------------------------------------------

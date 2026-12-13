@@ -2726,17 +2726,9 @@ async function purgerLocalAncien() {
    
      $$('[data-f]').forEach(b => b.onclick = () => {
        const f = FICHES.filter(x => x.id === b.dataset.f)[0];
-       showSheet(
-         '<h2 id="sheet-titre">' + esc(f.titre) + '</h2>' +
-         '<p class="sub">' + esc(f.resume) + '</p>' +
-         '<div class="stack">' + f.etapes.map((s, i) =>
-           '<div class="tache"><span class="box" style="border:0;background:var(--ciel-l);color:var(--ciel-d)">' +
-           (i + 1) + '</span><span class="tx"><span class="tn">' + esc(s) + '</span></span></div>').join('') + '</div>' +
-         '<div class="alerte warn" style="margin-top:16px"><span class="ai">•</span>' +
-         '<div><b>Sécurité</b><p>' + esc(f.securite) + '</p></div></div>' +
-         '<div class="alerte info" style="margin-top:10px"><span class="ai">⏱️</span>' +
-         '<div><b>Validité</b><p>' + esc(f.validite) + '</p></div></div>' +
-         '<div class="actions"><button class="btn clair" data-fermer>Fermer</button></div>');
+       /* Mise en forme commune avec la loupe (savoir.js) : résumé, étapes
+          numérotées, sections, quantités en gras, alertes en couleur. */
+       if (f) montrerFiche(f);
      });
    };
    
@@ -5386,10 +5378,28 @@ async function voirPeriodeClose(p) {
     '<p class="sub">Clôturée par ' + esc(p.par || '?') + ' le ' + fmtD(p.jour) + (p.anticipee ? ' · anticipée' : '') +
       (p.modifieePar ? ' · modifiée par ' + esc(p.modifieePar) : '') + '</p>' +
     (p.motif ? '<p class="mini"><b>Motif</b> : ' + esc(p.motif) + '</p>' : '') +
-    '<div class="dense" style="margin-top:12px"><div class="dense-h"><span class="c1">Calcul</span><span class="c w">kg</span></div>' +
-      '<div class="dl"><span class="c1">Stock de départ</span><span class="c w num">' + n1(c0.debutKg) + '</span></div>' +
-      '<div class="dl"><span class="c1">Ventes importées</span><span class="c w num">' + n1(c0.vendu) + '</span></div>' +
-      '<div class="dl"><span class="c1">Stock de fin compté</span><span class="c w num">' + n1(c0.finKg) + '</span></div></div>' +
+    /* Détail complet de la période (demande du 13/12/2026) : chaque terme
+       du calcul, le résultat et son coût, recalculés avec les données du jour
+       (mêmes règles que calculEcart). */
+    (() => {
+      const nbBl = (e.bl || []).length;
+      const st = c0.incoherent ? { c:'bad', t:'Incohérent' } : !c0.invValide ? { c:'n', t:'Écart non calculable' } : etatEcart(c0.pct);
+      const ligne = (lib, v, det, cls) => '<div class="dl"' + (cls ? ' style="font-weight:650"' : '') + '><span class="c1">' + lib +
+        (det ? '<small style="display:block;font-weight:400;color:var(--noisette)">' + det + '</small>' : '') +
+        '</span><span class="c w num">' + v + '</span></div>';
+      const sg = x => Math.abs(x) < 0.05 ? '' : x > 0 ? '+' : '−';
+      return '<div class="dense" style="margin-top:12px"><div class="dense-h"><span class="c1">Calcul de l’écart</span><span class="c w">kg</span></div>' +
+        ligne('Stock de départ', n1(c0.debutKg)) +
+        ligne('+ Achats', n1(c0.achats), n1(num(e.litrageBL)) + ' L · ' + nbBl + ' ' + accord(nbBl, 'bon scanné', 'bons scannés')) +
+        ligne('− Poids jeté', n1(c0.jete)) +
+        ligne('− Ventes importées', n1(c0.vendu), e.venteSource ? esc(e.venteSource) : 'Aucun import') +
+        ligne('= Stock théorique', n1(c0.theo), '', true) +
+        ligne('Stock de fin compté', n1(c0.finKg), c0.invValide ? 'Inventaire validé' : 'Inventaire manquant') +
+        ligne('Écart', sg(c0.ecart) + n1(Math.abs(c0.ecart)), c0.incoherent ? '' : pctEcartTxt(c0.pct) + ' · ' +
+          eur(Math.abs(c0.ecart) < 0.05 ? 0 : Math.abs(c0.valeur)) + ' à ' + eur(FOURNISSEUR.prixMoyenKg) + '/kg', true) +
+        '</div>' +
+        '<div style="margin-top:8px">' + pastille(p.sansEcart ? 'n' : st.c, p.sansEcart ? 'Enregistrée sans écart' : st.t) + '</div>';
+    })() +
     (c0.invValide ? '' : '<div class="alerte warn" style="margin-top:10px"><span class="ai">●</span><div><b>Pas d’inventaire de fin</b>' +
       '<p>Le stock de fin de cette période est inconnu : un écart calculé serait faux.</p></div></div>') +
     '<div class="grid g2" style="margin-top:14px">' +
@@ -5909,23 +5919,37 @@ function modifierPeriode(per) {
    
    function ouvrirBouclier() {
      showSheet(
-       '<h2 id="sheet-titre">Registre pour un contrôle sanitaire</h2>' +
+       '<h2 id="sheet-titre">Registre de traçabilité</h2>' +
        '<p class="sub">Le document compile les relevés de température, le nettoyage et les lots ouverts, ' +
        'avec les noms et les heures de saisie.</p>' +
        '<div class="chips" id="bp">' +
        [[7, '7 jours'], [30, '30 jours'], [90, '3 mois']].map((x, i) =>
          '<button type="button" class="chip' + (i === 1 ? ' on' : '') + '" data-p="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+       /* Dates libres : les raccourcis ci-dessus remplissent ces deux champs. */
+       '<div class="grid g2" style="margin-top:12px">' +
+       '<div class="champ"><label class="f" for="bp-du">Du</label><input type="date" id="bp-du" value="' + addD(today(), -29) + '" max="' + today() + '"></div>' +
+       '<div class="champ" style="margin-top:0"><label class="f" for="bp-au">Au</label><input type="date" id="bp-au" value="' + today() + '" max="' + today() + '"></div></div>' +
        '<div class="alerte info" style="margin-top:16px"><span class="ai">•</span><div><b>Enregistrer en PDF</b>' +
        '<p>Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » comme destination.</p></div></div>' +
        '<div class="actions"><button class="btn clair" data-fermer>Annuler</button>' +
        '<button class="btn ciel" id="bg">Générer</button></div>');
    
-     let jours = 30;
      $$('#bp [data-p]').forEach(b => b.onclick = () => {
        $$('#bp .chip').forEach(x => x.classList.remove('on'));
-       b.classList.add('on'); jours = +b.dataset.p;
+       b.classList.add('on');
+       $('#bp-au').value = today(); $('#bp-du').value = addD(today(), -(+b.dataset.p - 1));
      });
-     $('#bg').onclick = async () => { closeSheet(); toast('Préparation du registre…'); await genererRegistre(jours); };
+     /* Une date changée à la main : plus aucun raccourci n'est actif. */
+     ['#bp-du', '#bp-au'].forEach(id => { $(id).oninput = $(id).onchange = () => $$('#bp .chip').forEach(x => x.classList.remove('on')); });
+     $('#bg').onclick = async () => {
+       const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
+       const du = $('#bp-du').value, au = $('#bp-au').value;
+       if (!ok(du) || !ok(au)) return toast('Choisissez les deux dates', 'erreur');
+       if (du > au) return toast('La date de début est après la date de fin', 'erreur');
+       if (au > today()) return toast('La date de fin ne peut pas être dans le futur', 'erreur');
+       if (joursEntre(du, au).length > 366) return toast('Une année au plus par registre', 'erreur');
+       closeSheet(); toast('Préparation du registre…'); await genererRegistre(du, au);
+     };
    }
    
    /* Lots ouverts du registre imprimé : une ligne par bac (clé + lot + date
@@ -5942,7 +5966,10 @@ function modifierPeriode(per) {
    async function lotsRegistre(moisReg, debut, fin) {
      /* Dates au format JJ/MM/AAAA, comme le reste du registre imprimé. */
      const fmtD = d => String(d).split('-').reverse().join('/');
-     const moisLus = [moisPrecedent(moisReg[0])].concat(moisReg);
+     /* Jusqu'au mois en cours : sur une période passée, le bac qui a remplacé
+        un lot peut avoir été ouvert après la date de fin choisie. */
+     const moisLus = [moisPrecedent(moisReg[0])];
+     for (let m = moisReg[0]; m <= monthKey(today()); m = monthKey(addD(m + '-28', 7))) moisLus.push(m);
      const recs = await Promise.all(moisLus.map(m => DB.get('lots:' + m, {})));
      const bacs = [], vus = {};
      moisLus.forEach((m, i) => Object.keys(recs[i] || {}).forEach(cle => {
@@ -6014,9 +6041,14 @@ function modifierPeriode(per) {
      return out;
    }
 
-   async function genererRegistre(jours) {
-     const fin = today(), debut = addD(fin, -(jours - 1));
+   async function genererRegistre(debut, fin) {
+     const jours = joursEntre(debut, fin).length;
      const temps = [], nets = [];
+     /* Jusqu'à un an de dates : les clés du registre sont demandées par
+        paquets (DB.prelire) au lieu de trois lectures par jour en série. */
+     const lotReg = DB.ouvrirLot();
+     try {
+     DB.prelire([].concat(...joursEntre(debut, fin).map(d => ['temp:' + d, 'hebdo:' + d, 'clean:' + d])));
      for (const d of joursEntre(debut, fin)) {
        const t = await DB.get('temp:' + d, null);
        if (t) temps.push({ d:d, t:t });
@@ -6052,6 +6084,7 @@ function modifierPeriode(per) {
                                   at: c[k].at || '' })) });
        }
      }
+     } finally { DB.fermerLot(lotReg); }
      /* Tous les mois couverts : un registre imprimé le 2 oubliait les lots
         ouverts fin du mois précédent, encore en vitrine. */
      const moisReg = joursEntre(debut, fin).map(monthKey).filter((m, i, a) => a.indexOf(m) === i);
@@ -6061,7 +6094,7 @@ function modifierPeriode(per) {
      $('#printview').innerHTML =
        '<div class="pv-h"><h1>Registre de traçabilité · ' + esc(APP.nom) + '</h1>' +
        '<div>' + esc(APP.site) + ' · du ' + fmtD(debut) + ' au ' + fmtD(fin) +
-       ' · période de gestion : ' + esc(libellePeriode(per)) +
+       (fin === today() ? ' · période de gestion : ' + esc(libellePeriode(per)) : '') +
        '<br>Édité le ' + new Date().toLocaleString(APP.locale) + ' par ' + esc(STATE.user.prenom) + '</div></div>' +
    
        '<div class="pv-s">1. Relevés de température des enceintes froides</div>' +
@@ -6121,7 +6154,7 @@ function modifierPeriode(per) {
        '. Chaque validation est associée au compte de la personne connectée.<br><br>' +
        'Nom du responsable : ____________________  Signature : ____________________  Date : ____ / ____ / ________</div>';
    
-     await feed('ok', STATE.user.prenom + ' a édité le registre de traçabilité sur ' + jours + ' jours');
+     await feed('ok', STATE.user.prenom + ' a édité le registre de traçabilité du ' + debut.split('-').reverse().join('/') + ' au ' + fin.split('-').reverse().join('/') + ' (' + jours + ' jours)');
      setTimeout(() => window.print(), 200);
    }
    
