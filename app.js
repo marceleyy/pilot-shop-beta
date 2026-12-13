@@ -4549,7 +4549,27 @@ function ouvrirPremierePeriode() {
    /* Mois précédent d'une clé « AAAA-MM ». */
    const moisPrecedent = m => isoOf(new Date(+String(m).slice(0, 4), +String(m).slice(5, 7) - 2, 15)).slice(0, 7);
 
+   /* Familles gardées au −20 (CONGELES_DEFAUT, config.js) : pas de durée
+      après ouverture. Lu à chaque calcul ; synchrone ensuite. */
+   let _congeles = new Set(CONGELES_DEFAUT);
+   async function chargerCongeles() {
+     const m = await DB.get('catalogue:congeles', null).catch(() => null);
+     _congeles = new Set(m && Array.isArray(m.familles) ? m.familles : CONGELES_DEFAUT);
+     return _congeles;
+   }
+   /* Famille d'un lot de « lots: » : notée à l'ouverture, sinon déduite de la
+      clé (g_ = glace, a_<règle> = première famille de cette règle). */
+   function familleDeLot(cle, famille) {
+     if (famille) return famille;
+     if (String(cle).indexOf('g_') === 0) return 'glace';
+     const rg = String(cle).slice(2).split('|')[0];
+     const f = FAMILLES_PRODUIT.filter(x => x.dlc === rg)[0];
+     return f ? f.id : null;
+   }
+   const lotSansDLC = (cle, famille) => _congeles.has(familleDeLot(cle, famille));
+
    async function calculFIFO(mois, nbMois) {
+     await chargerCongeles();
      /* Le mois précédent est lu aussi : un produit ouvert le 30 périme le mois
         suivant, et il disparaissait des produits ouverts — et des alertes — dès le
         1er. Pour une même clé, l'ouverture du mois le plus récent l'emporte,
@@ -4588,6 +4608,18 @@ function ouvrirPremierePeriode() {
           rechercher dans le libellé renvoyait « Crêpes −13 °C » vers la règle
           crêpe et « Macarons traditionnels 0/+4 °C » vers celle à 90 jours. */
        const regle = type === 'a' && DLC_RULES[rg] ? rg : regleDLC(nom, type);
+       /* Gardé au −20 : pas de limite après ouverture, jamais orange ni
+          rouge ; il sort de la liste quand il est déclaré fini (Frigo) ou
+          remplacé par une nouvelle ouverture du même produit. */
+       if (lotSansDLC(cle, v.famille)) {
+         /* Nom de la famille plutôt que celui de la règle (« Crêpes −13 °C »). */
+         const fc = FAMILLES_PRODUIT.filter(x => x.id === familleDeLot(cle, v.famille))[0];
+         out.push({ cle:cle, nom:type === 'g' || !fc ? nom : fc.libelle + (saveur ? ' · ' + saveur : ''), type:type, lot:v.lot, ouv:v.ouv, par:v.par,
+                    regle:regle, heures:null, limite:null, limiteH:null, sansDLC:true,
+                    resteH:Infinity, c:'vert', zone:'negatif',
+                    mois:source[cle], famille:v.famille || null, taille:v.taille || null });
+         return;
+       }
        const heures = DLC_RULES[regle].h;
        const limite = limiteDLC(v.ouv, heures);
        const resteH = Math.round((limite - Date.now()) / 3600e3);
@@ -4605,7 +4637,8 @@ function ouvrirPremierePeriode() {
                   resteH:resteH, c:c, zone:DLC_RULES[regle].zone,
                   mois:source[cle], famille:v.famille || null, taille:v.taille || null });
      });
-     return out.sort((a, b) => a.resteH - b.resteH);
+     /* Infinity − Infinity donnerait NaN : égalité explicite. */
+     return out.sort((a, b) => a.resteH === b.resteH ? 0 : a.resteH - b.resteH);
    }
    /* Produits ouverts : même partage que la Traçabilité (articleEstSec). La
       famille marquée lieu ou stock « sec » (chantilly, coulis, toppings) va aux
@@ -4654,11 +4687,14 @@ function ouvrirPremierePeriode() {
            '<div class="stack">' + g[2].map(f =>
              '<div class="fifo ' + f.c + '"><div class="fn"><b>' + esc(f.nom) + '</b>' +
              '<div class="fd">Lot ' + esc(f.lot) + ' · ouvert le ' + fmtDC(f.ouv) +
-             ' par ' + esc(f.par || '—') + ' · ' + Math.round(f.heures / 24 * 10) / 10 + ' j de vie</div></div>' +
-             '<div class="fr"><b>' + resteLisible(f.resteH) + '</b>' +
-             '<span>limite ' + fmtDC(f.limite) + '</span></div>' +
+             ' par ' + esc(f.par || '—') +
+             (f.sansDLC ? ' · congélateur −20 °C' : ' · ' + Math.round(f.heures / 24 * 10) / 10 + ' j de vie') + '</div></div>' +
+             (f.sansDLC ? '<div class="fr"><b>DLC fabricant</b><span>pas de limite d’ouverture</span></div>'
+               : '<div class="fr"><b>' + resteLisible(f.resteH) + '</b>' +
+                 '<span>limite ' + fmtDC(f.limite) + '</span></div>') +
              (f.c === 'rouge' ? '<button class="btn corail sm" data-jeter="' + esc(f.cle) + '">Jeter</button>'
-               : (f.type === 'g' || f.famille === 'glace') ? '<button class="btn clair sm" data-fini="' + esc(f.cle) + '">Bac fini</button>' : '') +
+               : (f.type === 'g' || f.famille === 'glace') ? '<button class="btn clair sm" data-fini="' + esc(f.cle) + '">Bac fini</button>'
+               : f.sansDLC ? '<button class="btn clair sm" data-fini="' + esc(f.cle) + '">Fini</button>' : '') +
              '</div>').join('') + '</div>').join('')
            : '<p class="cs">' + col[2] + '</p>') + '</section>';
        }).join('') + '</div>'
@@ -4691,9 +4727,10 @@ function ouvrirPremierePeriode() {
          await DB.set('lots:' + moisLot, rec);
        }
        await feed(perte ? 'warn' : 'ok', STATE.user.prenom + (perte ? ' a jeté ' + f.nom + ' (DLC dépassée)'
-         : declare ? ' a déclaré fini le bac ' + f.nom + ' (lot ' + f.lot + ')'
+         : declare ? ' a déclaré fini ' + (glace ? 'le bac ' : '') + f.nom + ' (lot ' + f.lot + ')'
          : ' a retiré ' + f.nom + ' (bac fini, non tracé)'));
-       toast(perte ? 'Perte enregistrée' : declare ? 'Bac fini, retiré de la vitrine' : 'Bac retiré, sans perte');
+       toast(perte ? 'Perte enregistrée' : declare ? (glace ? 'Bac fini, retiré de la vitrine' : 'Produit fini, retiré des produits ouverts')
+         : 'Bac retiré, sans perte');
        rendre('frigo');
      };
      /* Bac de glace terminé avant sa date limite : il sort de la vitrine
@@ -4701,6 +4738,10 @@ function ouvrirPremierePeriode() {
      $$('[data-fini]').forEach(b => b.onclick = () => {
        const f = fifo.filter(x => x.cle === b.dataset.fini)[0];
        if (!f) return;
+       if (f.sansDLC && !(f.type === 'g' || f.famille === 'glace')) {
+         return confirmer(f.nom + ' fini ?',
+           'Le lot ' + f.lot + ' sort des produits ouverts, sans perte.', 'Fini', () => retirerLot(f, false, true));
+       }
        confirmer('Bac ' + f.nom + ' fini ?',
          'Le lot ' + f.lot + ' sort de la vitrine, sans perte.', 'Bac fini', () => retirerLot(f, false, true));
      });
@@ -6036,17 +6077,24 @@ function modifierPeriode(per) {
        const [rg, saveur] = cle.slice(2).split('|');
        return (DLC_RULES[rg] || DLC_RULES.defaut).label + (saveur ? ' · ' + saveur : '');
      };
+     await chargerCongeles();
      const out = [], regles = {};
+     let congel = false;
      /* Fin de période : l'heure d'édition si la période finit aujourd'hui. */
      const finMs = Math.min(Date.now(), new Date(fin + 'T23:59:59').getTime());
      actifs.forEach(b => {
-       const v = b.v, type = b.cle.slice(0, 1), nom = nomDe(b.cle);
+       const v = b.v, type = b.cle.slice(0, 1);
+       let nom = nomDe(b.cle);
        /* Règle prise dans la clé « a_<règle>|… » : chercher dans le nom avec
           la saveur donnait « Toppings · Caramel cookie » → règle cookie. */
        const rg = b.cle.slice(2).split('|')[0];
        const regle = type === 'a' && DLC_RULES[rg] ? rg : regleDLC(nom, type);
-       const limiteMs = limiteDLC(v.ouv, DLC_RULES[regle].h).getTime();
-       const limite = isoOf(new Date(limiteMs));
+       /* Gardé au −20 (réglage de la boutique) : pas de limite d'ouverture. */
+       const sansDLC = lotSansDLC(b.cle, v.famille);
+       const fc = sansDLC && type === 'a' ? FAMILLES_PRODUIT.filter(x => x.id === familleDeLot(b.cle, v.famille))[0] : null;
+       if (fc) nom = fc.libelle + (b.cle.indexOf('|') > 0 ? ' · ' + b.cle.split('|')[1] : '');
+       const limiteMs = sansDLC ? Infinity : limiteDLC(v.ouv, DLC_RULES[regle].h).getTime();
+       const limite = sansDLC ? '9999-12-31' : isoOf(new Date(limiteMs));
        const marque = v.jete && (!v.jeteLot || v.jeteLot === v.lot) && (!v.at || v.at <= v.jete);
        const suivant = actifs.filter(x => x.cle === b.cle && x.v.ouv > v.ouv)
          .map(x => x.v.ouv).sort()[0] || null;
@@ -6075,7 +6123,7 @@ function modifierPeriode(per) {
          etat = 'En cours d’utilisation'; borne = fin; c = 'vert';
        }
        if (v.ouv > fin || borne < debut) return;
-       regles[regle] = 1;
+       if (sansDLC) congel = true; else regles[regle] = 1;
        const jours = retrait ? joursEntre(v.ouv, retrait).length
                    : etat === 'En cours d’utilisation' ? joursEntre(v.ouv, fin).length : 0;
        out.push({ cle: b.cle, type: type, famille: v.famille || null,
@@ -6085,7 +6133,8 @@ function modifierPeriode(per) {
      out.sort((a, b) => a.ouv.localeCompare(b.ouv) || a.nom.localeCompare(b.nom, 'fr'));
      /* Durées de vie des produits présents, tirées de DLC_RULES. */
      out.dlc = Object.keys(regles).map(r => DLC_RULES[r].label + ' ' +
-       (DLC_RULES[r].h < 72 ? DLC_RULES[r].h + ' h' : Math.round(DLC_RULES[r].h / 24) + ' jours')).join(' · ');
+       (DLC_RULES[r].h < 72 ? DLC_RULES[r].h + ' h' : Math.round(DLC_RULES[r].h / 24) + ' jours'))
+       .concat(congel ? ['Gardés au congélateur −20 °C : DLC du fabricant'] : []).join(' · ');
      return out;
    }
 
