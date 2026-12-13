@@ -3342,16 +3342,29 @@ function voirInventaire(h, partie) {
 function carteValeurStock(precedent, secPrec, bouton) {
   const vf = precedent ? valeurStock(precedent.lignes, precedent.prix) : { total: 0, sansPrix: 0 };
   const vs = secPrec ? valeurStock(secPrec.lignes, secPrec.prix) : { total: 0, sansPrix: 0 };
-  if (!(vf.total + vs.total > 0)) return '';
-  const sp = vf.sansPrix + vs.sansPrix;
-  return carte('<div class="ch"><h2>Valeur du stock actuel</h2></div>' +
-    '<div class="kpi" style="margin-top:6px"><div class="v">' + eur(vf.total + vs.total) + ' HT</div></div>' +
-    '<div class="mini">Chambre froide ' + eur(vf.total) + (precedent ? ' (' + esc(fmtDC(precedent.jour)) + ')' : '') +
-    ' · Sec ' + eur(vs.total) + (secPrec ? ' (' + esc(fmtDC(secPrec.jour)) + ')' : '') +
-    (sp ? ' · ' + sp + ' ' + accord(sp, 'produit compté', 'produits comptés') + ' sans prix' : '') +
-    '</div>' +
-    (bouton ? '<button class="btn clair sm" style="margin-top:10px" data-valstock>Détail et export</button>' : ''),
-    'solide');
+  const total = vf.total + vs.total;
+  if (!(total > 0)) return '';
+  /* Une tuile par zone : sous-total, date du comptage, part du total et
+     produits sans prix. Froid en pistacchio, sec en marron (charte). */
+  /* Parts arrondies une fois : la seconde complète à 100 %. */
+  const partF = Math.round(vf.total / total * 100);
+  const zone = (cls, nom, v, inv, part) => {
+    return '<div class="vs-zone ' + cls + '"><span class="vs-nom">' + nom + '</span>' +
+      (inv ? '<b class="vs-v">' + eur(v.total) + '</b>' +
+        '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' · <span class="vs-p">' + part + '\u00a0%</span></span>' +
+        (v.sansPrix ? '<span class="vs-sp">' + v.sansPrix + ' ' +
+          accord(v.sansPrix, 'produit sans prix', 'produits sans prix') + '</span>' : '')
+        : '<b class="vs-v vs-vide">Pas encore compté</b>') + '</div>';
+  };
+  const pf = Math.round(vf.total / total * 1000) / 10;
+  return carte('<div class="vstock"><div class="ch"><h2>Valeur du stock</h2></div>' +
+    '<div class="vs-total"><span class="vs-nom">Total HT</span><b>' + eur(total) + '</b></div>' +
+    '<div class="vs-barre" role="img" aria-label="Chambre froide ' + partF + ' %, sec ' +
+      (100 - partF) + ' %"><i class="vs-f" style="width:' + pf + '%"></i><i class="vs-s"></i></div>' +
+    '<div class="vs-zones">' + zone('vs-froid', 'Chambre froide', vf, precedent, partF) +
+      zone('vs-sec', 'Sec', vs, secPrec, 100 - partF) + '</div>' +
+    (bouton ? '<button class="btn clair sm" style="margin-top:12px" data-valstock>Détail et export</button>' : '') +
+    '</div>', 'solide');
 }
 
 V.inventaire = async function () {
@@ -4274,6 +4287,16 @@ V.lots = async function () {
   Object.keys(parPartie).forEach(k => parPartie[k] = parPartie[k].slice(-40).reverse());
   const partie = STATE.lotsPartie === 'sec' ? 'sec' : 'froid';
   const ouvertures = parPartie[partie];
+  /* Par défaut, seuls les produits encore là : ouverts, ni finis ni jetés
+     (même source que le Frigo, calculFIFO). Un produit à DLC dépassée reste
+     listé tant qu'il n'est pas retiré (sauf vieux lot expiré avant le mois
+     précédent, caché comme au Frigo). L'historique des ouvertures reste à un
+     appui ; le registre imprimé lit « lots: » et n'est pas touché. */
+  const histo = STATE.lotsVue === 'histo';
+  const fifo = await calculFIFO(monthKey(today()), 4).catch(() => []);
+  const enCoursPar = { froid: [], sec: [] };
+  fifo.forEach(f => enCoursPar[fifoEstSec(f) ? 'sec' : 'froid'].push(f));
+  const enCours = enCoursPar[partie];
   const armoire = partie === 'froid' ? await bacsArmoire().catch(() => []) : [];
   const seuilH = (typeof seuilOrangeHeures === 'function')
     ? seuilOrangeHeures((DLC_RULES.gelato || DLC_RULES.defaut).h) : 72;
@@ -4297,9 +4320,10 @@ V.lots = async function () {
 
     '<div class="tseg" style="margin-top:20px">' +
     [['froid', 'Chambre froide'], ['sec', 'Sec']].map(x => {
-      const n = totaux[x[0]];
+      const n = histo ? totaux[x[0]] : enCoursPar[x[0]].length;
       return '<button type="button" class="' + (x[0] === partie ? 'on' : '') + '" data-lpartie="' + x[0] + '">' +
-        '<span class="tsl">' + x[1] + '</span><small>' + n + ' ' + accord(n, 'ouverture') + '</small></button>';
+        '<span class="tsl">' + x[1] + '</span><small>' + n + ' ' +
+        (histo ? accord(n, 'ouverture') : 'en cours') + '</small></button>';
     }).join('') + '</div>' +
 
     /* L'armoire −13 n'accueille que des bacs : elle reste côté chambre froide. */
@@ -4324,8 +4348,27 @@ V.lots = async function () {
         '<p class="cs">Aucun bac noté à l’armoire −13. Scannez un bac et choisissez ' +
         '« Armoire −13 » pour qu’il apparaisse ici.</p>') +
 
-    (ouvertures.length
-      ? '<div class="entete" style="margin-top:20px"><h3>Dernières ouvertures</h3>' +
+    (!histo
+      ? '<div class="entete" style="margin-top:20px"><h3>En cours de consommation</h3>' +
+        '<span class="pousse mini num">' + enCours.length + '</span></div>' +
+        (enCours.length ? '<div class="stack">' + enCours.map(f => {
+          const etat = f.c === 'rouge' ? pastille('bad', 'DLC dépassée le ' + fmtDC(f.limite))
+            : pastille(f.c === 'orange' ? 'warn' : 'ok', 'Jusqu’au ' + fmtDC(f.limite));
+          return '<div class="lotl">' +
+            '<span class="invn">' + esc(f.nom) +
+            '<small>' + esc(['ouvert le ' + fmtDC(f.ouv), f.taille ? f.taille + ' L' : '',
+                             f.par ? 'par ' + f.par : ''].filter(Boolean).join(' · ')) + '</small></span>' +
+            '<span class="invc">' + etat + '<br>' + esc(f.lot || '—') + '</span></div>';
+        }).join('') + '</div>'
+          : '<p class="cs">' + (partie === 'sec' ? 'Aucun produit sec' : 'Aucun produit de chambre froide') +
+            ' en cours. Un bac déclaré fini ou un produit jeté depuis le Frigo sort de cette liste.</p>') +
+        '<button type="button" class="btn clair bloc" id="lo-histo" style="margin-top:14px">' +
+        'Voir l’historique des ouvertures (' + totaux[partie] + ')</button>'
+      : '<button type="button" class="btn clair bloc" id="lo-cours" style="margin-top:20px">' +
+        'Revenir aux produits en cours</button>') +
+
+    (!histo ? '' : ouvertures.length
+      ? '<div class="entete" style="margin-top:20px"><h3>Historique des ouvertures</h3>' +
         '<span class="pousse mini num">' + ouvertures.length + '</span></div>' +
         '<div class="stack">' + ouvertures.map(m => {
           const a = litArticle(m.cle);
@@ -4350,6 +4393,8 @@ V.lots = async function () {
   $$('[data-lpartie]').forEach(b => b.onclick = () => {
     STATE.lotsPartie = b.dataset.lpartie; rendre('lots');
   });
+  if ($('#lo-histo')) $('#lo-histo').onclick = () => { STATE.lotsVue = 'histo'; rendre('lots'); };
+  if ($('#lo-cours')) $('#lo-cours').onclick = () => { STATE.lotsVue = null; rendre('lots'); };
 
   /* « Valider et scanner le suivant » : la prise de vue repart après chaque
      ouverture confirmée. Le drapeau enchainer n'était lu par personne : le
@@ -4767,6 +4812,7 @@ function confirmerOuverture(r) {
       await ajouterMouvement('ouverture', cle, 1, { lot: lot, famille: fam.id, parfum: parfum });
       /* Traçabilité : on rouvre sur l'onglet de ce qui vient d'être ouvert. */
       STATE.lotsPartie = articleEstSec(cle) ? 'sec' : 'froid';
+      STATE.lotsVue = null;
 
       /* Le frigo virtuel lit la clé « lots: », pas le journal de stock : sans
          cette écriture il restait désespérément vide alors que l'équipe scannait
