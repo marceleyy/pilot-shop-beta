@@ -5378,10 +5378,28 @@ async function voirPeriodeClose(p) {
     '<p class="sub">Clôturée par ' + esc(p.par || '?') + ' le ' + fmtD(p.jour) + (p.anticipee ? ' · anticipée' : '') +
       (p.modifieePar ? ' · modifiée par ' + esc(p.modifieePar) : '') + '</p>' +
     (p.motif ? '<p class="mini"><b>Motif</b> : ' + esc(p.motif) + '</p>' : '') +
-    '<div class="dense" style="margin-top:12px"><div class="dense-h"><span class="c1">Calcul</span><span class="c w">kg</span></div>' +
-      '<div class="dl"><span class="c1">Stock de départ</span><span class="c w num">' + n1(c0.debutKg) + '</span></div>' +
-      '<div class="dl"><span class="c1">Ventes importées</span><span class="c w num">' + n1(c0.vendu) + '</span></div>' +
-      '<div class="dl"><span class="c1">Stock de fin compté</span><span class="c w num">' + n1(c0.finKg) + '</span></div></div>' +
+    /* Détail complet de la période (demande du 13/12/2026) : chaque terme
+       du calcul, le résultat et son coût, recalculés avec les données du jour
+       (mêmes règles que calculEcart). */
+    (() => {
+      const nbBl = (e.bl || []).length;
+      const st = c0.incoherent ? { c:'bad', t:'Incohérent' } : !c0.invValide ? { c:'n', t:'Écart non calculable' } : etatEcart(c0.pct);
+      const ligne = (lib, v, det, cls) => '<div class="dl"' + (cls ? ' style="font-weight:650"' : '') + '><span class="c1">' + lib +
+        (det ? '<small style="display:block;font-weight:400;color:var(--noisette)">' + det + '</small>' : '') +
+        '</span><span class="c w num">' + v + '</span></div>';
+      const sg = x => Math.abs(x) < 0.05 ? '' : x > 0 ? '+' : '−';
+      return '<div class="dense" style="margin-top:12px"><div class="dense-h"><span class="c1">Calcul de l’écart</span><span class="c w">kg</span></div>' +
+        ligne('Stock de départ', n1(c0.debutKg)) +
+        ligne('+ Achats', n1(c0.achats), n1(num(e.litrageBL)) + ' L · ' + nbBl + ' ' + accord(nbBl, 'bon scanné', 'bons scannés')) +
+        ligne('− Poids jeté', n1(c0.jete)) +
+        ligne('− Ventes importées', n1(c0.vendu), e.venteSource ? esc(e.venteSource) : 'Aucun import') +
+        ligne('= Stock théorique', n1(c0.theo), '', true) +
+        ligne('Stock de fin compté', n1(c0.finKg), c0.invValide ? 'Inventaire validé' : 'Inventaire manquant') +
+        ligne('Écart', sg(c0.ecart) + n1(Math.abs(c0.ecart)), c0.incoherent ? '' : pctEcartTxt(c0.pct) + ' · ' +
+          eur(Math.abs(c0.ecart) < 0.05 ? 0 : Math.abs(c0.valeur)) + ' à ' + eur(FOURNISSEUR.prixMoyenKg) + '/kg', true) +
+        '</div>' +
+        '<div style="margin-top:8px">' + pastille(p.sansEcart ? 'n' : st.c, p.sansEcart ? 'Enregistrée sans écart' : st.t) + '</div>';
+    })() +
     (c0.invValide ? '' : '<div class="alerte warn" style="margin-top:10px"><span class="ai">●</span><div><b>Pas d’inventaire de fin</b>' +
       '<p>Le stock de fin de cette période est inconnu : un écart calculé serait faux.</p></div></div>') +
     '<div class="grid g2" style="margin-top:14px">' +
