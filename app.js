@@ -324,10 +324,35 @@
       (signature nouvelle, correction connue dans <moment>_corrections). La copie
       lue avant la correction porte encore la signature corrigée : écrite
       pendant la correction, elle remettait 150 € et l'ancienne signature
-      jusqu'à ce que le manager revalide. */
+      jusqu'à ce que le manager revalide.
+      Une validation faite sans connaître la signature en base (écran ouvert
+      avant, iPad hors ligne, validation arrivée pendant la relecture) passe
+      toujours : c'est la dernière. Mais la signature remplacée et ses montants
+      vont dans <moment>_corrections, marqués « inconnue », au lieu de
+      disparaître (vérifié : Lucas valide 150 €, Marie, écran resté ouvert,
+      valide 155 €, et plus rien ne disait que Lucas avait compté). Et les
+      corrections de la base s'ajoutent à celles de la copie qui passe : sa
+      liste, plus ancienne, les remplaçait.
+      Pendant une correction, en revanche, une validation qui ne la connaît pas
+      ne passe pas (voir plus haut) : elle va elle aussi dans
+      <moment>_corrections, marquée « inconnue » et « refusee », au lieu de
+      disparaître. Sans cette trace, elle revenait (vérifié : Lucas, hors
+      ligne, valide 160 € ; Marie corrige 150 → 155 et revalide ; la copie
+      locale de Lucas, que le rejeu ne réécrit pas, repartait avec sa saisie
+      du soir et, dejaCorrigee ne la reconnaissant pas, ses 160 € remplaçaient
+      la correction de Marie). */
    const CHAMPS_CAISSE_SOIR = ['ecart', 'ecartCB', 'ecartEsp', 'par'];
+   /* Montants d'un comptage, comme instantane() dans V.caisse : ce que l'on
+      archive d'une signature remplacée ou refusée. Toutes les clés m_… y
+      mettaient aussi m_ecartSignale, un objet, enregistré « [object Object] ». */
+   const CHAMPS_COMPTAGE = { m:['m_fond', 'm_com'], s:['s_cb', 's_esp', 's_tpe', 's_retrait', 's_fond', 's_com'] };
    function garderComptagesValides(out, distant, local) {
      const a = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+     const montants = (mom, o) => {
+       const v = {};
+       CHAMPS_COMPTAGE[mom].forEach(k => { if (a(o, k)) v[k] = o[k] == null ? '' : String(o[k]); });
+       return v;
+     };
      const dejaCorrigee = (mom, sig) => Array.isArray(distant[mom + '_corrections']) &&
        distant[mom + '_corrections'].some(c => c && c.at && c.at === sig.at);
      const auCourant = mom => {
@@ -345,15 +370,34 @@
          local[mom + '_corrections'].some(c => c && c.at && c.at === av.at);
        return !!(sl && sl.at !== av.at && connue && !dejaCorrigee(mom, sl));   // sa revalidation
      };
+     const garderTrace = (mom, valide) => {
+       const l = Array.isArray(local[mom + '_corrections']) ? local[mom + '_corrections'] : [];
+       const d = Array.isArray(distant[mom + '_corrections']) ? distant[mom + '_corrections'] : [];
+       const tout = l.concat(d.filter(x => x && !l.some(c => c && c.at === x.at && c.le === x.le)));
+       const sig = distant[mom + '_valide'], sl = local[mom + '_valide'];
+       if (valide && sl && sl.at !== sig.at && !tout.some(c => c && c.at === sig.at)) {
+         tout.push({ par:sig.par || null, id:sig.id || null, at:sig.at || null, valeurs:montants(mom, distant),
+                     corrigePar:sl.par || null, le:sl.at || null, inconnue:true });
+       }
+       if (tout.length) out[mom + '_corrections'] = tout;
+     };
      ['m', 's'].forEach(mom => {
        const enCorrection = !distant[mom + '_valide'] &&
          !!(distant[mom + '_avant'] && distant[mom + '_avant'].at);
        if (!distant[mom + '_valide'] && !enCorrection) return;
-       if (enCorrection ? auCourantCorrection(mom) : auCourant(mom)) return;
+       if (enCorrection ? auCourantCorrection(mom) : auCourant(mom)) return garderTrace(mom, !enCorrection);
        Object.keys(local).forEach(k => {
          if (k.indexOf(mom + '_') !== 0 && !(mom === 's' && CHAMPS_CAISSE_SOIR.indexOf(k) >= 0)) return;
          if (a(distant, k)) out[k] = distant[k]; else delete out[k];
        });
+       /* Validation refusée pendant une correction, sans rien en savoir : archivée
+          (une seule fois : rejouée, elle est déjà dans la liste de la base). */
+       const sl = local[mom + '_valide'], av = distant[mom + '_avant'];
+       const liste = Array.isArray(out[mom + '_corrections']) ? out[mom + '_corrections'] : [];
+       if (enCorrection && sl && sl.at && sl.at !== av.at && !liste.some(c => c && c.at === sl.at)) {
+         out[mom + '_corrections'] = liste.concat([{ par:sl.par || null, id:sl.id || null, at:sl.at,
+           valeurs:montants(mom, local), corrigePar:null, le:null, inconnue:true, refusee:true }]);
+       }
      });
    }
 
@@ -4863,13 +4907,17 @@ function ouvrirPremierePeriode() {
    
        (rec.valide ? '' : '<button class="btn menthe bloc xl" id="vs" style="margin-top:16px">Valider l’inventaire sec</button>');
    
-     const collecte = () => $$('[data-s]').forEach(i => {
+     const lireChamp = i => {
        const a = i.dataset.s.split('.');
        if (!rec.l[a[0]]) rec.l[a[0]] = {};
        rec.l[a[0]][a[1]] = i.value;
-     });
-     const save = debounce(() => { collecte(); DB.set(cle, rec); }, 400);
-     $$('[data-s]').forEach(i => i.oninput = save);
+     };
+     const collecte = () => $$('[data-s]').forEach(lireChamp);
+     /* La saisie entre dans rec à chaque frappe ; seule l'écriture est différée.
+        Relus 400 ms plus tard, les champs avaient quitté l'écran si l'on venait
+        de passer à l'onglet Glace : la dernière quantité tapée était perdue. */
+     const save = debounce(() => DB.set(cle, rec), 400);
+     $$('[data-s]').forEach(i => i.oninput = () => { lireChamp(i); save(); });
    
      const ro = $('#ro');
      /* Même confirmation que « Rouvrir » de l'onglet Glace : rouvrir rend les
