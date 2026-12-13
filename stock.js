@@ -836,12 +836,15 @@ async function resumeAttente(a, partie, articles) {
   } catch (e) { return ''; }
 }
 
-/* Écran du manager : vérifier, recompter, confirmer ou laisser en attente. */
-async function verifierInventaire(partie) {
+/* Écran du manager : vérifier, recompter, confirmer ou laisser en attente.
+   « lecture » : le même détail, sans rien modifier, ouvert à toute l'équipe
+   (le manager le regarde avant de décider). */
+async function verifierInventaire(partie, lecture) {
   partie = partie === 'sec' ? 'sec' : 'froid';
   const sec = partie === 'sec';
   const CLE = INV_ATTENTE[partie].cle;
-  if (!(STATE.user && STATE.user.role === 'manager')) {
+  const estManager = !!(STATE.user && STATE.user.role === 'manager');
+  if (!lecture && !estManager) {
     return toast('Seul un manager peut confirmer un inventaire', 'erreur');
   }
   if (sec) await chargerCatalogueSec();
@@ -858,6 +861,16 @@ async function verifierInventaire(partie) {
   invaliderStock();
   const maintenant = sec ? {} : ((await stockReel()).articles || {});
   let th = sec ? { theo: a.avant || {}, delta: {}, livraisons: [] } : await theoriqueAuComptage(a, maintenant);
+  /* Aucune livraison tracée entre l'inventaire en place et ce comptage : des
+     bacs « en trop » viennent souvent d'une livraison jamais saisie. */
+  let ref = null, receptions = 0;
+  if (!sec) {
+    ref = await DB.get('stock:inventaire', null).catch(() => null);
+    if (ref && ref.at) (await tousMouvements(String(ref.at).slice(0, 10))).forEach(m => {
+      const at = m.a || m.at;
+      if ((m.t || m.type) === 'reception' && at > ref.at && at <= a.at) receptions++;
+    });
+  }
   let enCours = null;          // article en cours de recomptage
   const lib = c => libelleInv(partie, c);
   const refSec = c => catalogueSec().filter(x => typeof x === 'object' && x.id === String(c).split('|')[1])[0];
@@ -894,7 +907,7 @@ async function verifierInventaire(partie) {
         (dt ? '<br><b>À vérifier : ' + esc(dt) + '</b>' : '') +
         '</small></span>' +
         '<span class="invc">' + (x.d ? (sec ? '' : 'écart ') + (x.d > 0 ? '+' : '') + nb(x.d) : (sec ? 'inchangé' : 'juste')) + '<br>' +
-        '<button type="button" class="btn clair sm" data-recompter="' + esc(x.c) + '">Recompter</button></span></div>' +
+        (lecture ? '' : '<button type="button" class="btn clair sm" data-recompter="' + esc(x.c) + '">Recompter</button>') + '</span></div>' +
         (enCours === x.c
           ? '<div class="invl"><span class="invn">Combien maintenant ?' +
             (sec ? '' : '<small>attendu maintenant : ' + nb(num(maintenant[x.c] || 0)) + '</small>') + '</span>' +
@@ -906,7 +919,7 @@ async function verifierInventaire(partie) {
     };
 
     showSheet(
-      '<h2 id="sheet-titre">Confirmer l’inventaire ' + (sec ? 'du sec' : 'de la chambre froide') + '</h2>' +
+      '<h2 id="sheet-titre">' + (lecture ? 'Détail de l’inventaire ' : 'Confirmer l’inventaire ') + (sec ? 'du sec' : 'de la chambre froide') + '</h2>' +
       '<p class="sub">Compté le ' + esc(fmtD(a.jour)) + ' à ' + heure(a.at) + ' par ' + esc(a.par || '—') + '. ' +
       (sec
         ? (ecarts.length ? ecarts.length + ' ' + accord(ecarts.length, 'référence a changé', 'références ont changé') +
@@ -915,12 +928,15 @@ async function verifierInventaire(partie) {
         ? manq + ' ' + accord(manq, 'bac manquant', 'bacs manquants') +
           (litres ? ' (' + n1(litres) + ' L)' : '') + ', ' + trop + ' en trop.'
         : 'Aucun écart avec le stock attendu.') +
-      ' Le stock ne change pas tant que vous ne confirmez pas.</p>' +
+      (lecture ? ' Le stock ne change qu’à la confirmation d’un manager.</p>' : ' Le stock ne change pas tant que vous ne confirmez pas.</p>') +
       (th.livraisons.length
         ? '<div class="rappel" style="margin-top:10px">L’attendu compte aussi ' +
           th.livraisons.map(l => l.bacs + ' ' + accord(l.bacs, 'bac') + ' de la livraison ' + esc(l.fournisseur || '') +
             (l.numero ? ' n° ' + esc(l.numero) : '') + ' du ' + esc(fmtD(l.jour))).join(', ') +
           ', livrés avant le comptage et pas encore confirmés. Confirmez la livraison avant de reprendre cet inventaire.</div>' : '') +
+      (!sec && trop && !receptions && !th.livraisons.length && ref
+        ? '<div class="rappel" style="margin-top:10px">Aucune livraison n’est enregistrée entre l’inventaire du ' +
+          esc(fmtD(ref.jour)) + ' et ce comptage. Si une livraison est arrivée sans être saisie, les bacs en trop viennent sans doute de là.</div>' : '') +
       (nonComptes.length
         ? '<div class="rappel" style="margin-top:10px">Pas compté cette fois : ' + esc(nonComptes.join(', ')) +
           '. Leur stock ne change pas.</div>' : '') +
@@ -935,9 +951,17 @@ async function verifierInventaire(partie) {
                : accord(justes.length, 'article sans écart', 'articles sans écart')) + '</summary>' +
           '<div class="stack">' + justes.map(rang).join('') + '</div></details>'
         : '') +
-      '<div class="actions"><button class="btn clair" data-fermer>Laisser en attente</button>' +
-      '<button class="btn menthe" id="ci-ok">Valider l’inventaire</button></div>' +
-      '<button type="button" class="btn fantome bloc sm" id="ci-ecarter" style="margin-top:8px">Écarter ce comptage</button>');
+      (lecture
+        ? '<div class="actions"><button class="btn clair" data-fermer>Fermer</button>' +
+          (estManager ? '<button class="btn menthe" id="ci-verif">Vérifier et confirmer</button>' : '') + '</div>'
+        : '<div class="actions"><button class="btn clair" data-fermer>Laisser en attente</button>' +
+          '<button class="btn menthe" id="ci-ok">Valider l’inventaire</button></div>' +
+          '<button type="button" class="btn fantome bloc sm" id="ci-ecarter" style="margin-top:8px">Écarter ce comptage</button>'));
+    if (lecture) {
+      const v = $('#ci-verif');
+      if (v) v.onclick = () => verifierInventaire(partie);
+      return;
+    }
 
     if (enCours && justes.some(x => x.c === enCours)) {
       const d = $('#sheet-corps details'); if (d) d.open = true;
@@ -1529,6 +1553,7 @@ V.stock = async function () {
     '<div class="alerte warn" style="margin-top:12px"><div style="flex:1;min-width:0">' +
     '<b>Inventaire du ' + esc(fmtD(a.jour)) + ' à confirmer</b>' +
     '<p>Compté par ' + esc(a.par || '—') + '. ' + esc(resumes[p]) + ' Ces chiffres ne comptent qu’après la confirmation d’un manager.</p></div>' +
+    '<button class="btn clair sm" data-detail="' + p + '">Détail</button>' +
     (STATE.user && STATE.user.role === 'manager'
       ? '<button class="btn menthe sm" data-verif="' + p + '">Vérifier</button>' : '') + '</div>';
 
@@ -1846,6 +1871,7 @@ V.stock = async function () {
     const bi = $('#st-inv');
     if (bi) bi.onclick = () => { STATE.inventairePartie = 'froid'; rendre('inventaire'); };
     $$('[data-verif]').forEach(b => b.onclick = () => verifierInventaire(b.dataset.verif));
+    $$('[data-detail]').forEach(b => b.onclick = () => verifierInventaire(b.dataset.detail, true));
     const rv = document.getElementById('rc-verif');
     if (rv && typeof verifierReceptions === 'function') rv.onclick = verifierReceptions;
     const bs = $('#st-inv-sec');
@@ -2174,6 +2200,7 @@ V.controle = async function () {
       /* L'onglet qui porte la valeur : le sec s'il en a, sinon la chambre froide. */
       const secVal = ps ? valeurStock(ps.lignes, ps.prix).total : 0;
       if (go) go.onclick = () => { STATE.inventairePartie = secVal > 0 ? 'sec' : 'froid'; rendre('inventaire'); };
+      lierValeurStock(bvs, pf, ps);
     }
 
     /* Articles sous leur stock minimum : à commander. */
@@ -3349,7 +3376,10 @@ function carteValeurStock(precedent, secPrec, bouton) {
   /* Parts arrondies une fois : la seconde complète à 100 %. */
   const partF = Math.round(vf.total / total * 100);
   const zone = (cls, nom, v, inv, part) => {
-    return '<div class="vs-zone ' + cls + '"><span class="vs-nom">' + nom + '</span>' +
+    /* Comptée : la tuile ouvre le détail de ce comptage (lierValeurStock). */
+    return '<div class="vs-zone ' + cls + '"' + (inv ? ' data-vszone="' + (cls === 'vs-sec' ? 'sec' : 'froid') +
+      '" role="button" tabindex="0" aria-label="Détail ' + nom + '"' : '') + '><span class="vs-nom">' + nom +
+      (inv ? '<span class="vs-go" aria-hidden="true">›</span>' : '') + '</span>' +
       (inv ? '<b class="vs-v">' + eur(v.total) + '</b>' +
         '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' · <span class="vs-p">' + part + '\u00a0%</span></span>' +
         (v.sansPrix ? '<span class="vs-sp">' + v.sansPrix + ' ' +
@@ -3358,13 +3388,33 @@ function carteValeurStock(precedent, secPrec, bouton) {
   };
   const pf = Math.round(vf.total / total * 1000) / 10;
   return carte('<div class="vstock"><div class="ch"><h2>Valeur du stock</h2></div>' +
-    '<div class="vs-total"><span class="vs-nom">Total HT</span><b>' + eur(total) + '</b></div>' +
+    '<div class="vs-total"' + (bouton ? ' data-vstotal role="button" tabindex="0"' : '') +
+      '><span class="vs-nom">Total HT</span><b>' + eur(total) + '</b></div>' +
     '<div class="vs-barre" role="img" aria-label="Chambre froide ' + partF + ' %, sec ' +
       (100 - partF) + ' %"><i class="vs-f" style="width:' + pf + '%"></i><i class="vs-s"></i></div>' +
     '<div class="vs-zones">' + zone('vs-froid', 'Chambre froide', vf, precedent, partF) +
       zone('vs-sec', 'Sec', vs, secPrec, 100 - partF) + '</div>' +
     (bouton ? '<button class="btn clair sm" style="margin-top:12px" data-valstock>Détail et export</button>' : '') +
     '</div>', 'solide');
+}
+
+/* Chiffres de la carte « Valeur du stock » : une zone ouvre le détail de son
+   dernier comptage (produits, quantités, valeurs, export) ; le total, quand
+   la carte a son bouton, mène à l'Inventaire comme « Détail et export ». */
+function lierValeurStock(racine, precedent, secPrec) {
+  if (!racine) return;
+  const clavier = (el, f) => { el.onclick = f;
+    el.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } }; };
+  racine.querySelectorAll('[data-vszone]').forEach(el => {
+    const p = el.dataset.vszone, h = p === 'sec' ? secPrec : precedent;
+    /* Le sec se range par le catalogue de la boutique : chargé avant. */
+    if (h) clavier(el, async () => {
+      if (p === 'sec' && typeof chargerCatalogueSec === 'function') { try { await chargerCatalogueSec(); } catch (e) {} }
+      voirInventaire(h, p);
+    });
+  });
+  const go = racine.querySelector('[data-valstock]'), tot = racine.querySelector('[data-vstotal]');
+  if (go && tot) clavier(tot, () => go.click());
 }
 
 V.inventaire = async function () {
@@ -3781,6 +3831,7 @@ V.inventaire = async function () {
             '<div style="flex:1;min-width:0"><b>À confirmer par un manager</b>' +
             '<p>Compté le ' + esc(fmtD(enAttente.jour)) + ' à ' + heure(enAttente.at) + ' par ' + esc(enAttente.par || '—') +
             '. ' + esc(resumes[partie]) + ' Le stock réel ne change qu’à la confirmation.</p></div>' +
+            '<button class="btn clair sm" id="inv-detail">Détail</button>' +
             (estManager ? '<button class="btn menthe sm" id="inv-verif">Vérifier</button>' : '') +
             (enAttenteDuJour && !ouvert ? '<button class="btn clair sm" id="inv-rouvrir">Rouvrir</button>' : '') +
             '</div>'
@@ -3871,9 +3922,12 @@ V.inventaire = async function () {
       const liste = (p === 'froid' ? historique : historiqueSec).slice().reverse();
       if (liste[+i]) voirInventaire(liste[+i], p);
     });
+    lierValeurStock($('#page'), precedent, secPrec);
 
     const bVerif = $('#inv-verif');
     if (bVerif) bVerif.onclick = () => verifierInventaire(partie);
+    const bDetail = $('#inv-detail');
+    if (bDetail) bDetail.onclick = () => verifierInventaire(partie, true);
 
     const bRouvrir = $('#inv-rouvrir');
     /* Le comptage en attente n'a pas touché le stock : on le rouvre tel quel. */
