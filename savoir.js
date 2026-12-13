@@ -60,7 +60,10 @@ const SV_ALIAS = { espresso:'expresso', ristreto:'ristretto', capuccino:'cappucc
   frappuccino:'frappe' };
 const svAlias = m => (Object.prototype.hasOwnProperty.call(SV_ALIAS, m) ? SV_ALIAS[m] : m);
 function svMots(s) {
-  return svNorm(s).split(' ').filter(m => m && SAVOIR.vides.indexOf(m) < 0).map(svRacine).map(svAlias);
+  /* Mot vide tel quel (« dans », « nous ») ou une fois au singulier
+     (« préparations ») : écarté. */
+  const vide = m => SAVOIR.vides.indexOf(m) >= 0;
+  return svNorm(s).split(' ').filter(m => m && !vide(m) && !vide(svRacine(m))).map(svRacine).map(svAlias);
 }
 
 /* ---------------------------------------------------------------------------
@@ -100,7 +103,8 @@ const svEstRecette = d => !!d.recette || /recett/.test(svNorm((d.categorie || ''
 /* Une boisson : fiche de la Cafétéria, ou titre qui nomme une boisson.
    « boissons » seul les liste toutes, comme « recettes ». */
 const SV_BOISSONS = /\b(boisson|cafe|expresso|espresso|ristretto|americano|cappuccino|latte|macchiato|the|matcha|chocolat chaud|milkshake|shake|frappe|affogato|sorbet drink|smoothie|limonade)(?![a-z])/;
-const svEstBoisson = d => (d.fiche ? /Caf[ée]t[ée]ria/.test(d.categorie || '') : false) || SV_BOISSONS.test(svNorm(d.titre));
+const svEstBoisson = d => (d.fiche ? /Caf[ée]t[ée]ria/.test(d.categorie || '') : false) ||
+  SV_BOISSONS.test(svNorm(d.titre).split(' ').map(svRacine).join(' '));
 
 /* Index préparé une fois par ouverture de la loupe. */
 function svIndexer(docs) {
@@ -132,13 +136,14 @@ function svChercher(index, q) {
   const mots = svMots(q).filter((m, i, a) => a.indexOf(m) === i);
   if (!mots.length) return { mots:[], liste:[] };
   const themes = mots.filter(svEstTheme);
-  /* « recettes » ou « boissons » seul (ou les deux) : tout le thème, par
+  /* « recettes » ou « boissons » seul : tout le thème ; les deux : les
+     recettes de boissons. Par
      ordre alphabétique, sans la limite de 12 résultats. Les « recettes CB »
      de la clôture de caisse ne sont pas des recettes. */
   if (themes.length === mots.length) {
     const parTitre = (a, b) => String(a.titre).localeCompare(String(b.titre), 'fr');
     return { mots:mots, liste:index.map(e => e.d)
-      .filter(d => themes.some(m => SV_THEMES[m](d))).sort(parTitre).map(d => ({ d:d })) };
+      .filter(d => themes.every(m => SV_THEMES[m](d))).sort(parTitre).map(d => ({ d:d })) };
   }
   return { mots:mots, liste:svClasser(index, mots, mots.filter(m => !svEstTheme(m))).slice(0, SAVOIR.resultats) };
 }

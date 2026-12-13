@@ -647,7 +647,7 @@ const FICHES = [
       'Vegan : lait d’avoine et sorbets uniquement, sans wafer.',
       'Sorbet drink : 150 ml d’eau à la place du lait.',
       'Affogato caffè : 80 g de glace dans le petit gobelet, un expresso de 40 ml.',
-      'Affogato cioccolato : 80 g de glace dans le petit gobelet, nappée de chocolat chaud.',
+      'Affogato cioccolato : 80 g de glace et un chocolat chaud.',
     ],
     securite: 'Allergènes : lait, ceux des parfums, le wafer (gluten, lait, œufs) et les croquants noisette (fruits à coque). Toujours vérifier la page Allergènes avant de servir.',
     validite: 'À la commande, jamais à l’avance.'
@@ -689,8 +689,8 @@ const FICHES = [
     resume: 'Expresso 40 ml, ristretto 22 ml, double expresso 80 ml, double ristretto 44 ml.',
     etapes: [
       'À l’ouverture, allumer la machine et faire couler un cycle à vide pour la chauffer.',
-      'Poser le gobelet sous la tête : expresso pour un simple ou un déca, petit pour un double ou un allongé.',
-      'Insérer la capsule : simple pour l’expresso et l’allongé, double pour le double, déca pour le déca.',
+      'Poser le gobelet sous la tête : expresso pour un simple, un ristretto ou un déca, petit pour un double ou un americano.',
+      'Insérer la capsule : simple pour l’expresso et le ristretto, double pour le double et l’americano, déca pour le déca.',
       'Expresso : 40 ml. Ristretto : 22 ml. Double expresso : 80 ml. Double ristretto : 44 ml.',
       'Americano (allongé) : remplir d’abord le gobelet d’eau chaude aux 8/10, puis couler un double expresso dessus.',
       'Lait d’avoine possible à la place du lait dans toutes les boissons lactées.',
@@ -720,7 +720,7 @@ const FICHES = [
       'Purger la buse vapeur, puis chauffer le lait froid dans le pichet propre, sans le faire bouillir.',
       'Latte macchiato : verser le lait chaud jusqu’aux 8/10 du grand gobelet, puis 1 cm de mousse.',
       'Couler un ristretto double (44 ml) sur le lait : le café traverse la mousse.',
-      'Latte gourmand : 110 ml de lait, 10 g de coulis au fond du gobelet, puis 5 g de topping sur le dessus.',
+      'Latte gourmand : 110 ml de lait, 10 g de coulis et 5 g de garniture.',
       'Purger la buse vapeur, puis l’essuyer aussitôt.'
     ],
     securite: 'Allergène : lait. Ne jamais remousser un lait déjà chauffé.',
@@ -759,16 +759,13 @@ const FICHES = [
   },
   {
     id: 'f20', cat: 'Cafétéria', titre: 'Cafés glacés et espresso frappé', icone: '🧊', duree: '2 min',
-    resume: '70 g de glaçons par café glacé ; espresso frappé : 80 ml de café et 200 g de glace.',
+    resume: '70 g de glaçons par café glacé ; espresso frappé : 80 ml de café pour 200 g.',
     etapes: [
-      'Peser 70 g de glaçons dans le grand gobelet.',
-      'Iced americano : eau froide sur les glaçons, puis un double expresso (80 ml).',
-      'Iced latte macchiato : lait froid sur les glaçons, puis un ristretto double (44 ml) coulé dessus.',
-      'Iced latte gourmand : 10 g de coulis au fond, les glaçons, le lait froid, le café, puis 5 g de topping.',
-      'Espresso frappé : 80 ml de café et 200 g de glace dans le bol, mixer, servir aussitôt.',
+      'Iced americano, iced latte macchiato et iced latte gourmand : la recette chaude, avec 70 g de glaçons.',
+      'Espresso frappé : 80 ml de café pour 200 g.',
       'Le soir : machine à glaçons et pelle nettoyées au Bactalim.'
     ],
-    securite: 'Glaçons pris à la pelle, jamais avec le gobelet ni à la main. Sacs de glaçons gardés au −20 °C jusqu’à leur date. Allergène : lait.',
+    securite: 'Glaçons pris à la pelle. Sacs de glaçons gardés au −20 °C jusqu’à leur date. Allergène : lait.',
     validite: 'À la commande, jamais à l’avance.'
   }
 ];
