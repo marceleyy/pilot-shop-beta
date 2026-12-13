@@ -1747,6 +1747,8 @@ function renderNav() {
    /* Redessiner la vue courante ne doit pas renvoyer l'équipe en haut de page :
      cocher la 18e tâche de la check-liste faisait perdre la position à chaque fois. */
   const memeVue = (STATE.view === id);
+  /* Revenir à la Traçabilité depuis un autre écran : produits en cours. */
+  if (!memeVue) STATE.lotsVue = null;
   const scrollAvant = window.scrollY || document.documentElement.scrollTop || 0;
   /* Changer d'écran ramène au jour en cours. La date restait sinon sur la
      veille consultée dans Nettoyage ou Caisse, et Ma journée, Réassort,
@@ -4511,17 +4513,19 @@ function ouvrirPremierePeriode() {
    /* Mois précédent d'une clé « AAAA-MM ». */
    const moisPrecedent = m => isoOf(new Date(+String(m).slice(0, 4), +String(m).slice(5, 7) - 2, 15)).slice(0, 7);
 
-   async function calculFIFO(mois) {
+   async function calculFIFO(mois, nbMois) {
      /* Le mois précédent est lu aussi : un produit ouvert le 30 périme le mois
         suivant, et il disparaissait des produits ouverts — et des alertes — dès le
         1er. Pour une même clé, l'ouverture du mois le plus récent l'emporte,
         comme à l'intérieur d'un mois. On garde le mois d'origine de chaque
-        lot : c'est sous lui qu'on le marque jeté. */
-     const prec = moisPrecedent(mois);
-     const recPrec = await DB.get('lots:' + prec, {});
-     const recMois = await DB.get('lots:' + mois, {});
+        lot : c'est sous lui qu'on le marque jeté.
+        nbMois (2 par défaut) : Traçabilité et Frigo en lisent 4, pour garder un
+        macaron traditionnel (90 j) ou un seau de coulis (60 j) entamé. */
+     const lus = [mois];
+     while (lus.length < Math.max(2, nbMois || 2)) lus.unshift(moisPrecedent(lus[0]));
+     const recs = await Promise.all(lus.map(m => DB.get('lots:' + m, {})));
      const rec = {}, source = {};
-     [[prec, recPrec], [mois, recMois]].forEach(([m, r]) => Object.keys(r || {}).forEach(cle => {
+     lus.map((m, i) => [m, recs[i]]).forEach(([m, r]) => Object.keys(r || {}).forEach(cle => {
        if (!r[cle]) return;
        rec[cle] = r[cle]; source[cle] = m;
      }));
@@ -4551,6 +4555,12 @@ function ouvrirPremierePeriode() {
        const heures = DLC_RULES[regle].h;
        const limite = limiteDLC(v.ouv, heures);
        const resteH = Math.round((limite - Date.now()) / 3600e3);
+       /* Mois lus en plus des deux habituels : on écarte ce qui a expiré
+          avant le début du mois précédent. Les vieux bacs jamais déclarés
+          finis restent cachés, comme avant ; un macaron (90 j) qui vient
+          d'expirer passe bien en rouge. */
+       if (resteH < 0 && lus.indexOf(source[cle]) < lus.length - 2 &&
+           limite < new Date(lus[lus.length - 2] + '-01T00:00:00')) return;
        const part = resteH / heures;
        const c = resteH < 0 ? 'rouge'
                : resteH <= seuilOrangeHeures(heures) ? 'orange' : 'vert';
@@ -4580,7 +4590,9 @@ function ouvrirPremierePeriode() {
         de toute l'application (STATE.jour), qui faisait ensuite saisir les
         relevés au 15 du mois choisi. */
      const mois = STATE.moisFrigo || monthKey(today());
-     const fifo = await calculFIFO(mois);
+     /* 4 mois, comme la Traçabilité : un produit qu'elle montre en cours
+        doit pouvoir être retiré ici. */
+     const fifo = await calculFIFO(mois, 4);
      const r = fifo.filter(f => f.c === 'rouge'), o = fifo.filter(f => f.c === 'orange'), v = fifo.filter(f => f.c === 'vert');
    
      $('#vue-actions').innerHTML = '<input type="month" id="mm" value="' + mois + '" style="width:auto;min-height:42px">';
