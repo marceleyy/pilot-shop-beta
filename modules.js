@@ -12,7 +12,8 @@
    PAGES.reception  = { titre:'Réception',   sous:'Livraison, DLC et stock fermé' };
 PAGES.stock      = { titre:'Stock réel', sous:'Ce qui reste en chambre froide' };
 PAGES.inventaire = { titre:'Faire l’inventaire', sous:'Compter ce qui est physiquement là' };
-PAGES.catalogue  = { titre:'Catalogues', sous:'Sec et chambre froide' };
+PAGES.catalogue  = { titre:'Produits Amorino', sous:'Toute la gamme : activez ce que la boutique vend' };
+PAGES.cklistes   = { titre:'Check-lists', sous:'Les lignes que la boutique garde, et les siennes' };
 PAGES.parametres = { titre:'Réglages', sous:'Tâches, horaires, unités froides et catalogues' };
 /* Un seul endroit pour paramétrer : Réglages réunit l'ancien Back-office
    (tâches, horaires, unités froides) et les deux catalogues. */
@@ -462,9 +463,16 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
            : '';
        }
    
-       let ouvre = false;
+       let ouvre = false, sansTempVu = false;
        $('#rc-ok').onclick = async () => {
          if (ouvre) return;
+         /* Température prise à la sonde : obligatoire pour une livraison de
+            froid (point critique de l'audit). Un second appui passe outre,
+            pour une livraison de sec. */
+         if ($('#rc-t').value === '' && !sansTempVu) {
+           sansTempVu = true;
+           return toast('Température non saisie : obligatoire pour le froid. Touchez encore pour continuer sans (livraison de sec)', 'erreur');
+         }
          ouvre = true;
          const memo = typeof memoBL === 'function' ? await memoBL() : {};
          if (typeof chargerCatalogueSec === 'function') { try { await chargerCatalogueSec(); } catch (e) {} }
@@ -751,7 +759,8 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
           const fam = devinerFamille(l.produit);
           /* Rangé au sec sans article choisi : le manager dit, à la
              confirmation, si c'est un article existant ou un nouveau. */
-          if (l.lieu === 'sec' && !(fam.lieu === 'sec' || fam.stock === 'sec')) {
+          /* Libellé ambigu (devinerFamille → null) : rapproché à la main aussi. */
+          if (!fam || (l.lieu === 'sec' && !(fam.lieu === 'sec' || fam.stock === 'sec'))) {
             auStock++;
             aStocker.push({ cle:'', produit:l.produit.trim(), qte:num(l.qte), ref:l.ref || '',
                             lot:l.lot || '', dlc:l.dlc || '', famille:'sec', aRapprocher:true });
@@ -884,14 +893,45 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
    /* =============================================================================
       F. MA JOURNÉE — check-listes officielles
       ========================================================================== */
+   /* Check-lists choisies par la boutique, sous « catalogue:checklists » :
+      { retirees:[id], actives:[id], ajouts:[{ id, phase, t, cree, par }] }.
+      retirees : lignes d'usine que le manager a retirées ; actives : lignes
+      officielles facultatives (option:true) qu'il a activées ; ajouts : ses
+      propres lignes. Les étapes obligatoires (relevé, caisse) restent. */
+   let _ckBoutique = { retirees:[], actives:[], ajouts:[] };
+   function normCkBoutique(m) {
+     m = (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+     return { retirees: Array.isArray(m.retirees) ? m.retirees : [],
+              actives:  Array.isArray(m.actives)  ? m.actives  : [],
+              ajouts:   Array.isArray(m.ajouts)
+                ? m.ajouts.filter(a => a && /^[\w-]{1,40}$/.test(String(a.id)) && a.t && CHECKLISTS[a.phase])
+                    .map(a => Object.assign({}, a, { t: String(a.t).slice(0, 120) })) : [] };
+   }
+   /* Une erreur de lecture garde le dernier choix connu. */
+   async function chargerChecklistsBoutique() {
+     try { _ckBoutique = normCkBoutique(await DB.get('catalogue:checklists', null)); } catch (e) {}
+     return _ckBoutique;
+   }
+   function ligneCkActive(t, ck) {
+     if (t.obligatoire) return true;
+     if (t.option) return ck.actives.indexOf(t.id) >= 0;
+     return ck.retirees.indexOf(t.id) < 0;
+   }
+
    function tachesChecklist(phase, jour) {
      const j = jourISO(jour);
      const mois = +String(jour).slice(5, 7);
      /* Cette ligne ne connaissait que deux phases : tout ce qui n'était pas
         « fermeture » retombait sur « ouverture ». La liste du service existait
         bien, mais on affichait celle de l'ouverture à sa place. */
-     const src = CHECKLISTS[phase];
-     if (!src) return [];
+     const src0 = CHECKLISTS[phase];
+     if (!src0) return [];
+     /* Choix de la boutique (Réglages › Check-lists) : lignes officielles
+        retirées ou activées, lignes ajoutées en fin de liste. */
+     const ck = _ckBoutique;
+     const ajouts = ck.ajouts.filter(a => a.phase === phase).map(a => ({ id:a.id, t:a.t, perso:true }));
+     const src = src0.map((b, i) => ({ bloc: b.bloc,
+       taches: b.taches.filter(t => ligneCkActive(t, ck)).concat(i === src0.length - 1 ? ajouts : []) }));
      return src.map(b => ({
        bloc: b.bloc,
        taches: b.taches.filter(t =>
@@ -909,7 +949,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
    STATE.phase = STATE.phase || phaseCourante();
    /* Toutes les lectures de l'écran en une fois (voir DB.prelire). */
    DB.prelire(clesEtatJour(j).concat(['checklist:' + j, 'preuves:' + j, 'releve',
-     'stock:inventaire', 'stock:mois', 'stock:sec']));
+     'stock:inventaire', 'stock:mois', 'stock:sec', 'catalogue:checklists', 'asynchrones', 'catalogue:decong', 'async:decong']));
    const e = await etatJour(j);
    const rec = await DB.get('checklist:' + j, {});
    const preuves = (await DB.get('preuves:' + j, [])).filter(p => !p.supprime);
@@ -976,6 +1016,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      const phase = STATE.phase === 'service' ? 'service' : STATE.phase;
      /* Le service a désormais sa propre liste : réassort, remontée des glaces,
         remplissage des biberons et des sucres. Elle était vide jusqu'ici. */
+     await chargerChecklistsBoutique();
      const blocs = tachesChecklist(phase, j);
      /* Recomptage déclenché par un écart de stock : il s'ajoute à la journée
         au lieu d'attendre que quelqu'un pense à ouvrir l'écran Stock. */
@@ -987,6 +1028,10 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      } else if (recompte) {
        blocs.push({ bloc: 'À faire en priorité', taches: [recompte] });
      }
+     /* Tâches à rythme propre activées par le manager, dues aujourd'hui. */
+     try { appliquerAsynchrones(await DB.get('asynchrones', null)); } catch (e) {}
+     const rythme = fermeJ ? [] : await asyncPourJournee(j, phase).catch(() => []);
+     if (rythme.length) blocs.push({ bloc: 'Tâches à rythme propre', taches: rythme });
      const total = blocs.reduce((s, b) => s + b.taches.length, 0);
      /* Une étape liée compte comme faite quand l'action réelle a eu lieu, pas
       quand la case est cochée — elle ne l'est plus à la main. */
@@ -1001,7 +1046,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      const clichés = preuves.filter(p => p.tache === t.id);
      const preuve = clichés[0];
      const lie = etatLie(t, phase);
-     const besoinPhoto = PREUVE.actif &&
+     const besoinPhoto = PREUVE.actif && !t.sansPhoto &&
      (PREUVE.tachesObligatoires.indexOf(t.id) >= 0 ||
      (PREUVE.hebdoObligatoire && (t.jours || t.joursSauf || t.async)));
      /* Une étape liée n'est cochée que si l'action a vraiment eu lieu. */
@@ -1142,7 +1187,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      $$('[data-t]').forEach(b => b.onclick = async () => {
      const id = b.dataset.t, actif = !b.parentElement.classList.contains('on');
      const tache = blocs.reduce((a, bl) => a.concat(bl.taches), []).filter(t => t.id === id)[0] || {};
-     const besoinPhoto = PREUVE.actif &&
+     const besoinPhoto = PREUVE.actif && !tache.sansPhoto &&
      (PREUVE.tachesObligatoires.indexOf(id) >= 0 ||
         (PREUVE.hebdoObligatoire && (tache.jours || tache.joursSauf || tache.async)));
     if (actif && besoinPhoto && !preuves.filter(p => p.tache === id)[0]) {
@@ -1181,10 +1226,26 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
     }
 
     await DB.set('checklist:' + j, rec);
+    /* Tâche à rythme propre : son dernier passage fait partir le prochain.
+       Décochée le jour même : on revient au passage précédent. */
+    if (tache.asyncId) {
+      try {
+        const cleA = 'async:' + tache.asyncId;
+        const avant = await DB.get(cleA, null);
+        /* Un passage plus récent (rejeu hors ligne d'un vieux jour) n'est pas écrasé. */
+        if (actif && !(avant && avant.jour && avant.jour >= j)) {
+          await DB.set(cleA, { jour: j, par: STATE.user.prenom, at: nowISO(),
+            prec: avant && avant.jour ? { jour: avant.jour, par: avant.par, at: avant.at } : null });
+        } else if (!actif && avant && avant.jour === j) {
+          await DB.set(cleA, avant.prec || { jour: null });
+        }
+      } catch (e) { toast('Passage non enregistré, réessayez', 'erreur'); }
+    }
     if (actif) await feed('ok', STATE.user.prenom + ' : ' + ligne2.querySelector('.tn').textContent);
   });
    
      brancherVignettes(() => rendre('accueil'));
+     await carteDecongelation();
 
      /* Tâche urgente : un appui sur son libellé ouvre l'explication. On
         retrouve la tâche par son identifiant dans les blocs dessinés. */
@@ -1326,6 +1387,9 @@ function equilibreCaisse(o) {
 
 V.caisse = async function () {
   const j = STATE.jour;
+  /* Jeton de cet affichage : après une validation, on ne redessine que si
+     c'est toujours cette caisse, ce jour-là, qui est à l'écran. */
+  const jeton = V.caisse._jeton = {};
   const r = await DB.get('caisse:' + j, {});
   /* Reprise d'une saisie interrompue. Safari décharge les onglets sous pression
      mémoire, et l'application vient de prendre 7,7 Mo pour le moteur de lecture :
@@ -1369,7 +1433,7 @@ V.caisse = async function () {
 
     $('#page').innerHTML =
       navJour(j) +
-      '<div class="tseg">' +
+      '<div class="tseg" id="caisse-tseg">' +
       [['m', 'Ouverture', 'matin'], ['s', 'Fermeture', 'soir']].map(x =>
         '<button class="' + (x[0] === mom ? 'on' : '') + '" data-mom="' + x[0] + '">' +
         ic(x[2], 20) + '<span class="tsl">' + x[1] + '</span>' +
@@ -1655,6 +1719,16 @@ V.caisse = async function () {
       verdict();
     });
     if ($('#cv')) $('#cv').onclick = async () => {
+      const bouton = $('#cv'), libelle = bouton.textContent;
+      if (bouton.disabled) return;
+      try { await validerComptage(bouton); }
+      finally {
+        /* Erreur imprévue : le bouton ne reste pas figé sur « Enregistrement… ».
+           Après un succès, dessiner() l'a déjà remplacé (isConnected faux). */
+        if (bouton.isConnected) { bouton.disabled = false; bouton.textContent = libelle; }
+      }
+    };
+    async function validerComptage(bouton) {
       /* Moment et montants pris au clic : la relecture ci-dessous peut durer
          8 s, et l'équipier peut entre-temps changer d'onglet, de jour ou
          d'écran. Relus après, c'était l'autre onglet qui était signé, et les
@@ -1668,13 +1742,16 @@ V.caisse = async function () {
       /* Un fond de « -150 » se validait. */
       if (requis.some(k => num(r[k]) < 0)) return toast('Un montant ne peut pas être négatif', 'erreur');
       champsSaisie().forEach(i => { r[i.dataset.k] = i.value; });
+      /* Bouton bloqué pour tout le monde pendant l'envoi : l'écran ne part
+         plus vers l'accueil, et un double appui signait deux fois (la seconde
+         passait pour une « revalidation » au journal). */
+      bouton.disabled = true; bouton.textContent = 'Enregistrement…';
       /* Écran ouvert avant une validation ou une correction faite sur un autre
          iPad : la fusion refuserait cette validation (correction en cours) ou la
          laisserait remplacer celle du collègue (comptage validé), sans rien dire,
          et le fil annoncerait « a validé ». L'équipier relit d'abord la fiche. */
       if (STATE.user.role !== 'manager') {
-        const bouton = $('#cv');
-        bouton.disabled = true; bouton.textContent = 'Vérification…';
+        bouton.textContent = 'Vérification…';
         const frais = await DB.get('caisse:' + j, null);
         const sig = frais && (frais[p + 'valide'] || frais[p + 'avant']);
         if (sig) {
@@ -1723,9 +1800,12 @@ V.caisse = async function () {
       await feed(avant ? 'warn' : 'ok', STATE.user.prenom + (avant ? ' a revalidé' : ' a validé') + ' le comptage ' +
         (mo === 'm' ? 'd’ouverture' : 'de fermeture') + correction);
       toast('Comptage validé');
-      /* Le manager revient à sa Tour de contrôle, pas à la vue équipier. */
-      rendre(vueAccueil());
-    };
+      /* On reste sur la caisse : le renvoi vers l'accueil passait pour un bug
+         et cachait la confirmation. L'écran redessiné montre « ✓ validé » sur
+         l'onglet, et l'équipier voit la fiche verrouillée à son nom. Parti
+         entre-temps sur un autre écran ou un autre jour, on ne l'en arrache pas. */
+      if (V.caisse._jeton === jeton && $('#caisse-tseg')) dessiner();
+    }
   }
 
   dessiner();
@@ -2165,6 +2245,7 @@ V.parametres = async function () {
      if (ench) ENCEINTES = ench;
      const hebdo = await DB.get('hebdo', null);
      appliquerAsynchrones(await DB.get('asynchrones', null));
+     const decong = await DB.get('catalogue:decong', null).catch(() => null);
    
      $('#page').innerHTML =
        carte(entete('🗓️', 'Tâches hebdomadaires', 'Qui fait quoi, et quel jour.') +
@@ -2173,6 +2254,18 @@ V.parametres = async function () {
       'quand c’est utile, de la personne.</p>' +
       '<button class="btn clair bloc" id="hb-ouvrir" style="margin-top:14px">Organiser la semaine</button>' +
       '<button class="btn clair bloc" id="hb-resp" style="margin-top:8px">Attribuer les responsables</button>', 'solide') +
+
+    /* Même gabarit que la carte du dessus : le détail vit sur sa page. */
+    carte(entete('✅', 'Check-lists', 'Ouverture, service et fermeture.') +
+      '<p class="mini">Gardez ou retirez les lignes officielles, activez celles de la formation ' +
+      'qui vous manquent et ajoutez les vôtres. Le relevé des températures et la caisse restent obligatoires.</p>' +
+      '<button class="btn clair bloc" id="ck-ouvrir" style="margin-top:14px">Choisir les lignes</button>', 'solide') +
+
+    carte(entete('⏲️', 'Minuteurs de décongélation', 'Fiche f15, à 0/+4 °C.') +
+      '<p class="mini">' + DECONGELATION.map(d => esc(d.nom) + ' ' + d.h + ' h').join(' · ') +
+      '. L’équipe lance le minuteur depuis Ma journée et est prévenue quand c’est prêt.</p>' +
+      '<label class="mini" style="display:flex;gap:8px;align-items:center;margin-top:12px">' +
+      '<input type="checkbox" id="dc-actif"' + (decong && decong.actif ? ' checked' : '') + '> Afficher les minuteurs dans Ma journée</label>', 'solide') +
 
     /* Horaires et fermeture temporaire dans la même carte : le manager cherchait
        la fermeture à côté des horaires et ne voyait pas la carte suivante. */
@@ -2227,11 +2320,14 @@ V.parametres = async function () {
           tâches qui ont leur propre rythme, que le manager modifie, ajoute
           ou retire. */
        carte(entete('🔁', 'Tâches à rythme propre', 'Hors tableau de la semaine : jours fixes ou intervalle.') +
+         '<p class="mini">Les modèles officiels sont désactivés au départ : « Modifier » pour les activer, ' +
+         'changer leur rythme ou leur moment. Une tâche active apparaît dans Ma journée le jour où elle est due.</p>' +
          NETTOYAGE.asynchrones.map(a =>
            '<div class="tache"><span class="tx"><span class="tn">' + esc(a.nom) + '</span>' +
            '<span class="tm">' + (a.type === 'jours-fixes'
              ? a.jours.map(x => JOURS_SEMAINE[x]).join(', ')
-             : 'tous les ' + a.intervalleJours + ' jours') + '</span></span>' +
+             : 'tous les ' + a.intervalleJours + ' jours') +
+           (a.actif ? ' · rappelée dans Ma journée' : ' · désactivée' + (a.modele ? ' (modèle officiel)' : '')) + '</span></span>' +
            '<button class="btn clair sm" data-asyn="' + esc(a.id) + '">Modifier</button></div>').join('') +
          '<button class="btn clair bloc" id="asyn-ajout" style="margin-top:12px">+ Ajouter une tâche</button>');
    
@@ -2295,6 +2391,15 @@ V.parametres = async function () {
   });
 
   $('#hb-ouvrir').onclick = organiserSemaine;
+  $('#ck-ouvrir').onclick = () => rendre('cklistes');
+  $('#dc-actif').onchange = async e => {
+    const on = e.target.checked;
+    try {
+      const m = Object.assign({}, await DB.get('catalogue:decong', null), { actif: on });
+      await DB.set('catalogue:decong', m);
+      toast(on ? 'Minuteurs affichés dans Ma journée' : 'Minuteurs retirés de Ma journée');
+    } catch (err) { e.target.checked = !on; toast('Enregistrement impossible, réessayez', 'erreur'); }
+  };
   $('#hb-resp').onclick   = attribuerResponsables;
   $$('[data-asyn]').forEach(b => b.onclick = () => modifierAsynchrone(b.dataset.asyn));
   $('#asyn-ajout').onclick = () => modifierAsynchrone(null);
@@ -2457,7 +2562,39 @@ function appliquerAsynchrones(surcharges) {
     .filter(id => sc[id] && sc[id].cree && !ASYNCHRONES_DEF.some(a => a.id === id))
     .map(id => Object.assign({ id:id, icone:'🔁', phase:'fermeture', jours:[] }, sc[id]))
     .sort((x, y) => String(x.cree).localeCompare(String(y.cree)));
-  NETTOYAGE.asynchrones = usine.concat(ajouts).filter(a => !a.supprime);
+  /* Modèle d'usine : rappelé seulement si le manager l'a activé. Tâche créée
+     par le manager : active sauf s'il l'a désactivée. */
+  NETTOYAGE.asynchrones = usine.concat(ajouts).filter(a => !a.supprime)
+    .map(a => Object.assign(a, { actif: a.modele ? a.actif === true : a.actif !== false }));
+  /* L'ancienne ligne o17 de la check-list (lavettes neuves) est devenue cette
+     tâche : une boutique qui l'avait activée la garde. */
+  const ln = NETTOYAGE.asynchrones.filter(a => a.id === 'lavettes_neuves')[0];
+  if (ln && !sc.lavettes_neuves && typeof _ckBoutique !== 'undefined' &&
+      _ckBoutique.actives.indexOf('o17') >= 0) ln.actif = true;
+}
+
+/* Tâches à rythme propre dues ce jour-là pour cette phase (Ma journée).
+   Dernier passage sous « async:<id> » ({ jour, par, at, prec }). Une tâche
+   faite ce jour-là reste affichée, cochée. Jamais faite : due tout de suite. */
+async function asyncPourJournee(jour, phase) {
+  const out = [];
+  for (const a of NETTOYAGE.asynchrones) {
+    if (!a.actif || (a.phase || 'fermeture') !== phase) continue;
+    const dernier = await DB.get('async:' + a.id, null).catch(() => null);
+    const dj = dernier && /^\d{4}-\d{2}-\d{2}$/.test(dernier.jour) ? dernier.jour : null;
+    let du = false, retard = 0;
+    if (dj === jour) du = true;
+    else if (a.type === 'jours-fixes') du = (a.jours || []).indexOf(jourISO(jour)) >= 0;
+    else if (!dj || dj > jour) du = !dj;
+    else {
+      const e = Math.round((new Date(jour + 'T12:00:00') - new Date(dj + 'T12:00:00')) / 864e5);
+      du = e >= (a.intervalleJours || 7);
+      retard = Math.max(0, e - (a.intervalleJours || 7));
+    }
+    if (du) out.push({ id: 'as_' + a.id, asyncId: a.id, async: true, sansPhoto: !!a.sansPhoto,
+      t: (a.icone ? a.icone + ' ' : '') + a.nom + (retard ? ' (en retard de ' + retard + ' j)' : '') });
+  }
+  return out;
 }
 
 /* Même principe pour les rôles des responsables de la semaine
@@ -2496,12 +2633,17 @@ function modifierAsynchrone(id) {
       '<option value="jours-fixes"' + (t.type === 'jours-fixes' ? ' selected' : '') + '>Jours fixes</option>' +
       '<option value="intervalle"' + (t.type !== 'jours-fixes' ? ' selected' : '') + '>Tous les X jours</option>' +
       '</select></div>' +
+      '<div class="champ" style="margin-top:14px"><label class="f">Moment de la journée</label>' +
+      '<select id="as-phase">' + PHASES.map(p => '<option value="' + p.id + '"' +
+        ((t.phase || 'fermeture') === p.id ? ' selected' : '') + '>' + esc(p.label) + '</option>').join('') + '</select></div>' +
+      '<label class="mini" style="display:flex;gap:8px;align-items:center;margin-top:14px">' +
+      '<input type="checkbox" id="as-actif"' + (t.actif !== false ? ' checked' : '') + '> Rappeler dans Ma journée</label>' +
       (t.type === 'jours-fixes'
         ? '<div class="jours" style="margin-top:14px">' + [1,2,3,4,5,6,7].map(k =>
             '<button type="button" class="jbtn' + (t.jours.indexOf(k) >= 0 ? ' on' : '') +
             '" data-asj="' + k + '">' + JOURS_COURTS[k] + '</button>').join('') + '</div>'
         : '<div class="champ" style="margin-top:14px"><label class="f">Intervalle (jours)</label>' +
-          '<input type="number" id="as-int" min="1" max="60" step="1" value="' +
+          '<input type="number" id="as-int" min="1" max="366" step="1" value="' +
           esc(t.intervalleJours || 7) + '"></div>') +
       '<div class="actions"><button class="btn clair" data-fermer>Annuler</button>' +
       '<button class="btn menthe" id="as-ok">Enregistrer</button></div>' +
@@ -2510,6 +2652,7 @@ function modifierAsynchrone(id) {
     /* Changer de rythme redessine la feuille : on garde le nom en cours. */
     $('#as-type').onchange = () => {
       t.nom = $('#as-nom').value;
+      t.phase = $('#as-phase').value; t.actif = $('#as-actif').checked;
       if ($('#as-int')) t.intervalleJours = $('#as-int').value;
       t.type = $('#as-type').value;
       dessiner();
@@ -2525,12 +2668,13 @@ function modifierAsynchrone(id) {
     $('#as-ok').onclick = async () => {
       const nom = $('#as-nom').value.trim();
       if (!nom) return toast('Donnez un nom à la tâche', 'erreur');
-      const out = { nom:nom, type:t.type, jours:t.jours, intervalleJours:null };
+      const out = { nom:nom, type:t.type, jours:t.jours, intervalleJours:null,
+                    phase: $('#as-phase').value, actif: $('#as-actif').checked };
       if (t.type === 'jours-fixes') {
         if (!t.jours.length) return toast('Choisissez au moins un jour', 'erreur');
       } else {
         const n = Number($('#as-int').value);
-        if (!Number.isInteger(n) || n < 1 || n > 60) return toast('Intervalle entre 1 et 60 jours', 'erreur');
+        if (!Number.isInteger(n) || n < 1 || n > 366) return toast('Intervalle entre 1 et 366 jours', 'erreur');
         out.intervalleJours = n;
         out.jours = [];
       }
@@ -3186,9 +3330,9 @@ function formulaireAnomalie() {
          /* Même gabarit que « Tâches hebdomadaires » et « Horaires » (entête,
             texte, bouton pleine largeur). Le catalogue reste sur sa propre
             page : déplié ici, il rallongeait trop les Réglages. */
-         carte(entete('📦', 'Catalogues', 'Sec et chambre froide : produits utilisés ou non, prix, stock minimum.') +
-           '<p class="mini">L’inventaire, la réception, la valeur du stock et les écarts les lisent.</p>' +
-           '<button class="btn clair bloc" data-go="catalogue" style="margin-top:14px">Ouvrir les catalogues</button>', 'solide'));
+         carte(entete('📦', 'Produits Amorino', 'Toute la gamme : cherchez un produit, activez-le ou désactivez-le pour la boutique.') +
+           '<p class="mini">Prix et stock minimum au même endroit. L’inventaire, la réception, la valeur du stock et les écarts les lisent.</p>' +
+           '<button class="btn clair bloc" data-go="catalogue" style="margin-top:14px">Ouvrir les produits</button>', 'solide'));
        $$('#page [data-go]').forEach(b => b.onclick = () => rendre(b.dataset.go));
      }
      const page = $('#page');
@@ -3288,3 +3432,206 @@ function formulaireAnomalie() {
          majBandeau(); toast('File vidée'); rendre('reglages');
        });
    };
+/* =============================================================================
+   CHECK-LISTS DE LA BOUTIQUE (manager)
+   Une page par phase, comme le catalogue : chaque ligne officielle se garde ou
+   se retire, les lignes facultatives de la formation s'activent, et le manager
+   ajoute les siennes. Enregistré à chaque changement, relu juste avant.
+   ========================================================================== */
+V.cklistes = async function () {
+  if (!STATE.user || STATE.user.role !== 'manager') {
+    $('#page').innerHTML = vide('', 'Réservé au manager.'); return;
+  }
+  let ck;
+  try { ck = normCkBoutique(await DB.get('catalogue:checklists', null)); }
+  catch (e) { $('#page').innerHTML = vide('', 'Check-lists illisibles, réessayez.'); return; }
+  _ckBoutique = ck;
+  let phase = CHECKLISTS[STATE.ckPhase] ? STATE.ckPhase : 'ouverture';
+  const nrm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const JRS = ['', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+  const precision = t => [
+    t.obligatoire ? 'obligatoire' : '',
+    t.option ? 'formation officielle, facultative' : '',
+    t.jours ? 'le ' + t.jours.map(x => JRS[x]).join(', ') : '',
+    t.mois ? 'saison froide' : ''].filter(Boolean).join(' · ');
+  const nbActives = p => CHECKLISTS[p].reduce((s, b) => s + b.taches.filter(t => ligneCkActive(t, ck)).length, 0) +
+    ck.ajouts.filter(a => a.phase === p).length;
+
+  /* Relu juste avant d'écrire : un autre manager garde ses choix. */
+  let enCours = false;
+  const ecrire = async modif => {
+    if (enCours) { toast('Un instant, enregistrement en cours'); return false; }
+    enCours = true;
+    try {
+      const frais = normCkBoutique(await DB.get('catalogue:checklists', null));
+      modif(frais);
+      await DB.set('catalogue:checklists', frais);
+      ck = _ckBoutique = frais;
+      return true;
+    } catch (e) {
+      toast('Enregistrement impossible, réessayez', 'erreur');
+      return false;
+    } finally { enCours = false; }
+  };
+
+  const dessiner = () => {
+    const lignes = CHECKLISTS[phase].reduce((a, b) => a.concat(b.taches), []);
+    const perso = ck.ajouts.filter(a => a.phase === phase);
+    $('#vue-actions').innerHTML = '';
+    $('#page').innerHTML =
+      '<div class="tseg">' + PHASES.filter(p => CHECKLISTS[p.id]).map(p => {
+        const n = nbActives(p.id);
+        return '<button class="' + (p.id === phase ? 'on' : '') + '" data-ckph="' + p.id + '">' +
+          '<span class="tsl">' + esc(p.label) + '</span><small>' + n + ' ' + accord(n, 'ligne') + '</small></button>';
+      }).join('') + '</div>' +
+      '<input type="search" id="ck-rech" placeholder="Chercher une ligne" autocomplete="off" aria-label="Chercher une ligne">' +
+      '<p class="cs" style="margin-top:12px">Cochée : la ligne apparaît dans Ma journée. Les étapes obligatoires ne se retirent pas.</p>' +
+      carte('<div class="cat-liste">' + lignes.map(t => {
+        const on = ligneCkActive(t, ck);
+        const pr = precision(t);
+        return '<div class="cat-ligne' + (on ? '' : ' off') + '" data-q="' + esc(nrm(t.t)) + '">' +
+          '<label class="cat-nom"><input type="checkbox" data-ck="' + esc(t.id) + '"' + (on ? ' checked' : '') +
+          (t.obligatoire ? ' disabled' : '') + '><span>' + esc(t.t) +
+          (pr ? '<small class="mini">' + esc(pr) + '</small>' : '') + '</span></label></div>';
+      }).join('') + '</div>', 'solide') +
+      '<div class="entete" style="margin-top:16px"><h3>Lignes de la boutique</h3></div>' +
+      carte((perso.length
+        ? '<div class="cat-liste">' + perso.map(a =>
+            '<div class="cat-ligne" data-q="' + esc(nrm(a.t)) + '"><span class="cat-nom"><span>' + esc(a.t) +
+            '<small class="mini">ajoutée' + (a.par ? ' par ' + esc(a.par) : '') + '</small></span></span>' +
+            '<button class="btn clair sm" data-cksupp="' + esc(a.id) + '" aria-label="Retirer cette ligne" title="Retirer cette ligne">✕</button></div>').join('') + '</div>'
+        : '<p class="mini">Aucune ligne ajoutée pour cette phase.</p>') +
+        '<div class="champ" style="margin-top:12px"><label class="f" for="ck-txt">Nouvelle ligne</label>' +
+        '<input type="text" id="ck-txt" maxlength="120" placeholder="Ex. : Arroser les plantes de la terrasse"></div>' +
+        '<button class="btn menthe bloc" id="ck-ajout" style="margin-top:10px">+ Ajouter à la check-list</button>', 'solide');
+    brancher();
+  };
+
+  const brancher = () => {
+    $$('[data-ckph]').forEach(b => b.onclick = () => { phase = STATE.ckPhase = b.dataset.ckph; dessiner(); });
+    $('#ck-rech').oninput = e => {
+      const q = nrm(e.target.value.trim());
+      $$('#page [data-q]').forEach(r => { r.style.display = !q || r.dataset.q.indexOf(q) >= 0 ? '' : 'none'; });
+    };
+    $$('[data-ck]').forEach(i => i.onchange = async () => {
+      const id = i.dataset.ck;
+      const t = CHECKLISTS[phase].reduce((a, b) => a.concat(b.taches), []).filter(x => x.id === id)[0];
+      if (!t || t.obligatoire) return;
+      const on = i.checked;
+      i.disabled = true;
+      const ok = await ecrire(m => {
+        const ret = new Set(m.retirees), act = new Set(m.actives);
+        if (t.option) { if (on) act.add(id); else act.delete(id); }
+        else { if (on) ret.delete(id); else ret.add(id); }
+        m.retirees = [...ret]; m.actives = [...act];
+      });
+      if (!ok) i.checked = !on;
+      i.disabled = false;
+      i.closest('.cat-ligne').classList.toggle('off', !i.checked);
+      if (!ok) return;
+      toast(on ? 'Ligne ajoutée à Ma journée' : 'Ligne retirée de Ma journée');
+      /* Le compteur de l'onglet suit. */
+      const n = $('[data-ckph="' + phase + '"] small');
+      if (n) { const c = nbActives(phase); n.textContent = c + ' ' + accord(c, 'ligne'); }
+    });
+    $('#ck-ajout').onclick = async () => {
+      const txt = $('#ck-txt').value.trim().replace(/\s+/g, ' ').slice(0, 120);
+      if (!txt) return toast('Écrivez la ligne à ajouter', 'erreur');
+      const ok = await ecrire(m => {
+        m.ajouts.push({ id: 'ck_' + uid(), phase: phase, t: txt, cree: nowISO(), par: STATE.user.prenom });
+      });
+      if (!ok) return;
+      try { await feed('ok', STATE.user.prenom + ' a ajouté à la check-list : ' + txt); } catch (e) {}
+      toast('Ligne ajoutée');
+      dessiner();
+    };
+    $$('[data-cksupp]').forEach(b => b.onclick = () => {
+      const a = ck.ajouts.filter(x => x.id === b.dataset.cksupp)[0];
+      if (!a) return;
+      confirmer('Retirer cette ligne ?', a.t + ' : elle disparaît de Ma journée. Les jours déjà cochés restent dans l’historique.',
+        'Retirer', async () => {
+          if (await ecrire(m => { m.ajouts = m.ajouts.filter(x => x.id !== a.id); })) {
+            toast('Ligne retirée');
+            dessiner();
+          }
+        });
+    });
+  };
+
+  dessiner();
+};
+
+/* =============================================================================
+   MINUTEURS DE DÉCONGÉLATION (fiche f15)
+   Affichés dans Ma journée seulement si le manager les a activés
+   (« catalogue:decong » = { actif }). Les minuteurs en cours sont partagés
+   entre les iPads sous « async:decong » = { items:[{ id, p, nom, debut, fin, par }] }
+   et relus juste avant chaque écriture. Prévenu par un message quand c'est
+   prêt, tant que l'application est ouverte ; sinon « Prêt » à la réouverture.
+   ========================================================================== */
+let _decongMinuteurs = [];
+async function carteDecongelation() {
+  _decongMinuteurs.forEach(clearTimeout);
+  _decongMinuteurs = [];
+  const page = $('#page');
+  if (!page || typeof DECONGELATION === 'undefined') return;
+  const reglage = await DB.get('catalogue:decong', null).catch(() => null);
+  if (!reglage || !reglage.actif || STATE.view !== 'accueil') return;
+  const lire = async () => {
+    const m = await DB.get('async:decong', null).catch(() => null);
+    const l = m && Array.isArray(m.items) ? m.items : [];
+    /* Un minuteur prêt depuis plus de 24 h ne sert plus à rien. */
+    return l.filter(x => x && x.id && x.fin && Date.now() - new Date(x.fin).getTime() < 864e5);
+  };
+  const items = await lire();
+  /* L'écran a pu changer pendant la lecture ; deux rendus ne font qu'une carte. */
+  if (STATE.view !== 'accueil' || !$('#page')) return;
+  $$('#page .dc-carte').forEach(x => x.remove());
+  const reste = x => new Date(x.fin).getTime() - Date.now();
+  const enClair = ms => { const mn = Math.ceil(ms / 6e4); return mn >= 60 ? Math.floor(mn / 60) + ' h ' + String(mn % 60).padStart(2, '0') : mn + ' min'; };
+  const html = '<div class="dc-carte"><div class="entete" style="margin-top:18px"><h3>Décongélation à 0/+4 °C</h3></div>' +
+    carte('<div class="duo compact" style="flex-wrap:wrap;gap:8px">' + DECONGELATION.map(d =>
+      '<button class="btn clair sm" data-dcl="' + esc(d.id) + '">' + esc(d.nom) + ' · ' + d.h + ' h</button>').join('') + '</div>' +
+      (items.length ? '<div class="stack" style="margin-top:12px">' + items.map(x => {
+        const r = reste(x);
+        return '<div class="tache' + (r <= 0 ? ' on' : '') + '"><span class="tx"><span class="tn">' + esc(x.nom) + '</span>' +
+          '<span class="tm">' + (r <= 0 ? 'Prêt depuis ' + heure(x.fin) : 'Prêt à ' + heure(x.fin) + ' (dans ' + enClair(r) + ')') +
+          (x.par ? ' · lancé par ' + esc(x.par) : '') + '</span></span>' +
+          '<button class="btn clair sm" data-dcx="' + esc(x.id) + '" aria-label="Retirer ce minuteur" title="Retirer">✕</button></div>';
+      }).join('') + '</div>' : '<p class="mini" style="margin-top:10px">Aucun minuteur en cours.</p>'), 'solide') + '</div>';
+  $('#page').insertAdjacentHTML('beforeend', html);
+
+  /* Prévenir quand c'est prêt, si la journée est encore à l'écran. */
+  items.forEach(x => {
+    const r = reste(x);
+    if (r > 0 && r < 2147483647) _decongMinuteurs.push(setTimeout(() => {
+      toast(x.nom + ' : décongélation terminée', 'erreur');
+      if (typeof vibrer === 'function') vibrer(UI.vibration.erreur);
+      /* Pas de redessin sous une feuille ouverte (photo, minuteur). */
+      const sh = $('#sheet');
+      if (STATE.view === 'accueil' && (!sh || sh.hidden)) rendre('accueil');
+    }, r));
+  });
+
+  let enCours = false;
+  const ecrire = async modif => {
+    if (enCours) return false;
+    enCours = true;
+    try {
+      const l = await lire();
+      await DB.set('async:decong', { items: modif(l) });
+      rendre('accueil');
+      return true;
+    } catch (e) { toast('Enregistrement impossible, réessayez', 'erreur'); return false; }
+    finally { enCours = false; }
+  };
+  $$('[data-dcl]').forEach(b => b.onclick = () => {
+    const d = DECONGELATION.filter(x => x.id === b.dataset.dcl)[0];
+    if (!d) return;
+    const debut = new Date();
+    ecrire(l => l.concat([{ id: uid(), p: d.id, nom: d.nom, debut: debut.toISOString(),
+      fin: new Date(debut.getTime() + d.h * 3600e3).toISOString(), par: STATE.user ? STATE.user.prenom : '' }]))
+      .then(ok => { if (ok) toast(d.nom + ' : prêt dans ' + d.h + ' h'); });
+  });
+  $$('[data-dcx]').forEach(b => b.onclick = () => ecrire(l => l.filter(x => x.id !== b.dataset.dcx)));
+}
