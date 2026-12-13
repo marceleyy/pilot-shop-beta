@@ -2726,17 +2726,9 @@ async function purgerLocalAncien() {
    
      $$('[data-f]').forEach(b => b.onclick = () => {
        const f = FICHES.filter(x => x.id === b.dataset.f)[0];
-       showSheet(
-         '<h2 id="sheet-titre">' + esc(f.titre) + '</h2>' +
-         '<p class="sub">' + esc(f.resume) + '</p>' +
-         '<div class="stack">' + f.etapes.map((s, i) =>
-           '<div class="tache"><span class="box" style="border:0;background:var(--ciel-l);color:var(--ciel-d)">' +
-           (i + 1) + '</span><span class="tx"><span class="tn">' + esc(s) + '</span></span></div>').join('') + '</div>' +
-         '<div class="alerte warn" style="margin-top:16px"><span class="ai">•</span>' +
-         '<div><b>Sécurité</b><p>' + esc(f.securite) + '</p></div></div>' +
-         '<div class="alerte info" style="margin-top:10px"><span class="ai">⏱️</span>' +
-         '<div><b>Validité</b><p>' + esc(f.validite) + '</p></div></div>' +
-         '<div class="actions"><button class="btn clair" data-fermer>Fermer</button></div>');
+       /* Mise en forme commune avec la loupe (savoir.js) : résumé, étapes
+          numérotées, sections, quantités en gras, alertes en couleur. */
+       if (f) montrerFiche(f);
      });
    };
    
