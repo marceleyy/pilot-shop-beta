@@ -2174,6 +2174,7 @@ V.controle = async function () {
       /* L'onglet qui porte la valeur : le sec s'il en a, sinon la chambre froide. */
       const secVal = ps ? valeurStock(ps.lignes, ps.prix).total : 0;
       if (go) go.onclick = () => { STATE.inventairePartie = secVal > 0 ? 'sec' : 'froid'; rendre('inventaire'); };
+      lierValeurStock(bvs, pf, ps);
     }
 
     /* Articles sous leur stock minimum : à commander. */
@@ -3349,7 +3350,10 @@ function carteValeurStock(precedent, secPrec, bouton) {
   /* Parts arrondies une fois : la seconde complète à 100 %. */
   const partF = Math.round(vf.total / total * 100);
   const zone = (cls, nom, v, inv, part) => {
-    return '<div class="vs-zone ' + cls + '"><span class="vs-nom">' + nom + '</span>' +
+    /* Comptée : la tuile ouvre le détail de ce comptage (lierValeurStock). */
+    return '<div class="vs-zone ' + cls + '"' + (inv ? ' data-vszone="' + (cls === 'vs-sec' ? 'sec' : 'froid') +
+      '" role="button" tabindex="0" aria-label="Détail ' + nom + '"' : '') + '><span class="vs-nom">' + nom +
+      (inv ? '<span class="vs-go" aria-hidden="true">›</span>' : '') + '</span>' +
       (inv ? '<b class="vs-v">' + eur(v.total) + '</b>' +
         '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' · <span class="vs-p">' + part + '\u00a0%</span></span>' +
         (v.sansPrix ? '<span class="vs-sp">' + v.sansPrix + ' ' +
@@ -3358,13 +3362,33 @@ function carteValeurStock(precedent, secPrec, bouton) {
   };
   const pf = Math.round(vf.total / total * 1000) / 10;
   return carte('<div class="vstock"><div class="ch"><h2>Valeur du stock</h2></div>' +
-    '<div class="vs-total"><span class="vs-nom">Total HT</span><b>' + eur(total) + '</b></div>' +
+    '<div class="vs-total"' + (bouton ? ' data-vstotal role="button" tabindex="0"' : '') +
+      '><span class="vs-nom">Total HT</span><b>' + eur(total) + '</b></div>' +
     '<div class="vs-barre" role="img" aria-label="Chambre froide ' + partF + ' %, sec ' +
       (100 - partF) + ' %"><i class="vs-f" style="width:' + pf + '%"></i><i class="vs-s"></i></div>' +
     '<div class="vs-zones">' + zone('vs-froid', 'Chambre froide', vf, precedent, partF) +
       zone('vs-sec', 'Sec', vs, secPrec, 100 - partF) + '</div>' +
     (bouton ? '<button class="btn clair sm" style="margin-top:12px" data-valstock>Détail et export</button>' : '') +
     '</div>', 'solide');
+}
+
+/* Chiffres de la carte « Valeur du stock » : une zone ouvre le détail de son
+   dernier comptage (produits, quantités, valeurs, export) ; le total, quand
+   la carte a son bouton, mène à l'Inventaire comme « Détail et export ». */
+function lierValeurStock(racine, precedent, secPrec) {
+  if (!racine) return;
+  const clavier = (el, f) => { el.onclick = f;
+    el.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } }; };
+  racine.querySelectorAll('[data-vszone]').forEach(el => {
+    const p = el.dataset.vszone, h = p === 'sec' ? secPrec : precedent;
+    /* Le sec se range par le catalogue de la boutique : chargé avant. */
+    if (h) clavier(el, async () => {
+      if (p === 'sec' && typeof chargerCatalogueSec === 'function') { try { await chargerCatalogueSec(); } catch (e) {} }
+      voirInventaire(h, p);
+    });
+  });
+  const go = racine.querySelector('[data-valstock]'), tot = racine.querySelector('[data-vstotal]');
+  if (go && tot) clavier(tot, () => go.click());
 }
 
 V.inventaire = async function () {
@@ -3871,6 +3895,7 @@ V.inventaire = async function () {
       const liste = (p === 'froid' ? historique : historiqueSec).slice().reverse();
       if (liste[+i]) voirInventaire(liste[+i], p);
     });
+    lierValeurStock($('#page'), precedent, secPrec);
 
     const bVerif = $('#inv-verif');
     if (bVerif) bVerif.onclick = () => verifierInventaire(partie);
