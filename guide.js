@@ -182,8 +182,8 @@ V.miseenroute = async function () {
       '<div class="rang" style="margin-top:12px"><b class="num">' + n + ' / ' + ETAPES_GUIDE.length + '</b>' +
       '<span class="mini">' + (n === ETAPES_GUIDE.length ? 'Tout est prêt.' :
         'Prochaine étape : ' + esc(prochaine.titre)) + '</span></div>' +
-      '<div style="height:6px;border-radius:3px;background:rgba(15,32,39,.08);margin-top:10px;overflow:hidden">' +
-      '<div style="height:100%;width:' + Math.round(n * 100 / ETAPES_GUIDE.length) + '%;background:var(--menthe-d)"></div></div>',
+      '<div style="height:6px;border-radius:3px;background:var(--creme-3);margin-top:10px;overflow:hidden">' +
+      '<div style="height:100%;width:' + Math.round(n * 100 / ETAPES_GUIDE.length) + '%;background:var(--pistache)"></div></div>',
       'solide') +
     '<div class="stack" style="margin-top:14px">' +
     ETAPES_GUIDE.map((e, i) => {
@@ -194,7 +194,7 @@ V.miseenroute = async function () {
         '<div class="rang" style="align-items:flex-start;flex-wrap:nowrap">' +
         '<span class="num" style="flex:0 0 auto;width:28px;height:28px;border-radius:50%;display:inline-flex;' +
         'align-items:center;justify-content:center;font-weight:600;' +
-        (ok ? 'background:var(--menthe-d);color:#fff' : 'background:rgba(15,32,39,.08)') + '">' +
+        (ok ? 'background:var(--menthe);color:#1c1416' : 'background:var(--creme-3)') + '">' +
         (ok ? '✓' : (i + 1)) + '</span>' +
         '<div style="flex:1;min-width:0"><b>' + esc(e.titre) + '</b>' +
         '<p class="mini" style="margin-top:3px">' + esc(e.texte) + '</p>' +
@@ -239,7 +239,7 @@ function lancerEtape(id) {
   if (id === 'appareils') return feuilleAppareils();
   if (id === 'parfums')   return feuilleParfums();
   if (id === 'produits')  return feuilleProduits();
-  if (id === 'sec')       return rendre('catalogue');
+  if (id === 'sec')       { STATE.cataloguePartie = 'sec'; return rendre('catalogue'); }
   if (id === 'periode')   return ouvrirPeriodeGuide();
   if (id === 'invglace')  { STATE.inventairePartie = 'froid'; return rendre('inventaire'); }
   if (id === 'invsec')    { STATE.inventairePartie = 'sec';   return rendre('inventaire'); }
@@ -300,6 +300,9 @@ function feuilleHoraires() {
     PHASES[1].de = HORAIRES.finOuverture;   PHASES[1].a = HORAIRES.debutFermeture;
     PHASES[2].de = HORAIRES.debutFermeture; PHASES[2].a = HORAIRES.finFermeture;
     $('#gh-ok').disabled = true;
+    /* Fermetures relues en base : un autre appareil a pu en ajouter. */
+    const hb = await DB.get('horaires', null);
+    if (hb && Array.isArray(hb.fermetures)) HORAIRES.fermetures = hb.fermetures;
     await DB.set('horaires', HORAIRES);
     await cocherEtape('horaires');
     closeSheet();
@@ -379,6 +382,7 @@ async function feuilleParfums() {
   const m = Object.assign({ masques:[], ajouts:[] }, (await DB.get('catalogue:parfums', null)) || {});
   const tous = PARFUMS_USINE.concat((m.ajouts || []).filter(p => PARFUMS_USINE.indexOf(p) < 0));
   const coches = new Set(tous.filter(p => (m.masques || []).indexOf(p) < 0));
+  let envoi = false;
 
   const dessiner = () => {
     showSheet(
@@ -421,12 +425,16 @@ async function feuilleParfums() {
     $('#gp-plus').onclick = ajouter;
     $('#gp-nom').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); ajouter(); } };
     $('#gp-ok').onclick = async () => {
+      /* Drapeau de fermeture plutôt que « disabled » : redessiner la feuille
+         pendant l'attente recrée un bouton actif. */
+      if (envoi) return;
       lire();
       if (!coches.size) return toast('Cochez au moins un parfum', 'erreur');
+      envoi = true;
+      $('#gp-ok').disabled = true;
       /* Revérification : la glace a pu être comptée sur un autre appareil. */
       const inv = await DB.get('stock:inventaire', null);
       if (inv && inv.at) { closeSheet(); toast('La glace est déjà comptée : la liste ne peut plus changer ici', 'erreur'); return rendre('miseenroute'); }
-      $('#gp-ok').disabled = true;
       const nouveau = {
         masques: PARFUMS_USINE.filter(p => !coches.has(p)),
         ajouts:  tous.filter(p => PARFUMS_USINE.indexOf(p) < 0 && coches.has(p))

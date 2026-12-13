@@ -8,7 +8,7 @@
    elle qui déclenche le re-téléchargement. Un appareil déjà installé garderait
    sinon l'ancien cache, et n'irait jamais chercher les fichiers ajoutés — le
    scan hors ligne ne marcherait que sur les appareils neufs. */
-const CACHE   = 'pilotshop-cache-v64';
+const CACHE   = 'pilotshop-cache-v115';
 /* Cache des ressources externes. Il ne sert plus : XLSX est désormais servi
    par l'application (vendor/). Son ancien contenu — la copie du CDN, gardée
    « cache d'abord » sous ce nom fixe et jamais revalidée — est purgé à
@@ -24,6 +24,7 @@ const PRECACHE = [
   '/style.css',
   /* Habillage « Maison glacière », chargé après style.css. */
   '/premium.css',
+  '/amorino.css',
   '/fonts/inter.woff2',
   '/config.js',
   '/auth.js',
@@ -36,8 +37,28 @@ const PRECACHE = [
   '/franchise.js',
   /* Fiche allergènes : elle doit répondre au comptoir, réseau ou pas. */
   '/allergenes.js',
-  '/commande.js',
   '/preaudit.js',
+  /* Tâches et réparations : à cocher en boutique, réseau ou pas. */
+  '/taches.js',
+  /* Tableau de bord en tête de la tour de contrôle. */
+  '/tableau.js',
+  /* La loupe : chercher une procédure ou une DLC, réseau ou pas. */
+  '/savoir.js',
+  /* Fiches produit du sec (« ? ») : l'inventaire se fait en réserve, sans réseau. */
+  '/produits/amarena.jpg',
+  '/produits/baci-di-dama.jpg',
+  '/produits/brutti-e-buoni.jpg',
+  '/produits/caramel-guerande.jpg',
+  '/produits/chococream-pistache.jpg',
+  '/produits/cialdina.jpg',
+  '/produits/crema-fondente.jpg',
+  '/produits/cremino-pistache.jpg',
+  '/produits/eclats-caramel.jpg',
+  '/produits/noisettes-150g.jpg',
+  '/produits/pasta-nocciolata.jpg',
+  '/produits/pistaches-500g.jpg',
+  '/produits/sucre-buchettes.jpg',
+  '/produits/wafer-gianduja.jpg',
   /* Reconnaissance de texte embarquée : sans elle, le scan ne marche pas
      hors ligne, alors que c'est là qu'on en a le plus besoin. */
   '/vendor/tesseract.min.js',
@@ -73,9 +94,13 @@ const FENETRE_MUET_MS = 20000;
 let muetJusqua = 0;
 
 /* -----------------------------------------------------------------------------
-   INSTALLATION — précache tolérant à l'échec unitaire
-   Un seul fichier absent ne doit pas faire échouer toute l'installation.
+   INSTALLATION — précache tolérant à l'échec des gros fichiers fixes
+   Un fichier lourd absent ne fait pas échouer l'installation ; le code de
+   l'application, lui, doit arriver en entier ou pas du tout.
    -------------------------------------------------------------------------- */
+const coquille = url => url === '/' || url === '/index.html' ||
+  (/^\/[^/]+\.(js|css)$/.test(url) && url !== '/env.js');
+
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -85,9 +110,17 @@ self.addEventListener('install', event => {
         if (!r || !r.ok) throw new Error('precache ' + url);
         await cache.put(url, r);
       } catch (e) {
-        /* Téléchargement raté (Wi-Fi faible) : on reprend la copie de l'ancienne
-           version, sinon l'activation la purgerait et le scan hors ligne
-           (plusieurs Mo de Tesseract) disparaîtrait. */
+        /* Code de l'application (page, scripts, styles) : une copie de
+           l'ancienne version mêlée aux nouveaux fichiers donnait, hors ligne,
+           un app.js qui ne connaît pas une fonction appelée par stock.js —
+           écran blanc en chambre froide. On fait échouer l'installation :
+           l'ancienne version, cohérente, reste en place, et le navigateur
+           retentera à la prochaine vérification. */
+        if (coquille(url)) throw e;
+        /* Gros fichiers qui ne changent pas (Tesseract, XLSX, police, icônes)
+           et env.js : on reprend la copie de l'ancienne version, sinon
+           l'activation la purgerait et le scan hors ligne (plusieurs Mo de
+           Tesseract) disparaîtrait. */
         const ancienne = await caches.match(url);
         if (ancienne) await cache.put(url, ancienne);
       }
@@ -295,12 +328,12 @@ function pageSecours() {
   return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
     '<title>Pilot-Shop</title><style>' +
-    'body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#F2F6F7;color:#0F2027;' +
+    'body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:#F2E9DB;color:#2A170A;' +
     'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px;text-align:center}' +
-    '.b{background:#fff;border-radius:16px;padding:28px;max-width:380px;box-shadow:0 6px 24px rgba(15,32,39,.08)}' +
-    'h1{margin:0 0 6px;font-size:22px}p{color:#5F757F;font-size:14px;line-height:1.5;margin:0}' +
-    'button{margin-top:20px;width:100%;min-height:56px;border:0;border-radius:14px;background:#0F2027;' +
-    'color:#fff;font-size:16px;font-weight:600}</style></head><body><div class="b">' +
+    '.b{background:#FBF7F0;border-radius:16px;padding:28px;max-width:380px;box-shadow:0 6px 24px rgba(91,55,24,.12)}' +
+    'h1{margin:0 0 6px;font-size:22px}p{color:#5B3718;font-size:14px;line-height:1.5;margin:0}' +
+    'button{margin-top:20px;width:100%;min-height:56px;border:0;border-radius:14px;background:#A7A37C;' +
+    'color:#2A170A;font-size:16px;font-weight:600}</style></head><body><div class="b">' +
     '<h1>Pilot-Shop</h1>' +
     '<p>L’application n’a pas encore été installée sur cet appareil et le réseau est indisponible. ' +
     'Rapprochez-vous du Wi-Fi de la boutique, puis rouvrez : elle fonctionnera ensuite hors ligne, ' +
