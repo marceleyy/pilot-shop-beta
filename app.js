@@ -4519,7 +4519,7 @@ function ouvrirPremierePeriode() {
         1er. Pour une même clé, l'ouverture du mois le plus récent l'emporte,
         comme à l'intérieur d'un mois. On garde le mois d'origine de chaque
         lot : c'est sous lui qu'on le marque jeté.
-        nbMois (2 par défaut) : la Traçabilité en lit 4, pour garder un
+        nbMois (2 par défaut) : Traçabilité et Frigo en lisent 4, pour garder un
         macaron traditionnel (90 j) ou un seau de coulis (60 j) entamé. */
      const lus = [mois];
      while (lus.length < Math.max(2, nbMois || 2)) lus.unshift(moisPrecedent(lus[0]));
@@ -4555,6 +4555,10 @@ function ouvrirPremierePeriode() {
        const heures = DLC_RULES[regle].h;
        const limite = limiteDLC(v.ouv, heures);
        const resteH = Math.round((limite - Date.now()) / 3600e3);
+       /* Mois lus en plus des deux habituels : seulement ce qui est encore
+          dans sa DLC. Les vieux bacs jamais déclarés finis restent cachés,
+          comme avant, au lieu de revenir en rouge. */
+       if (resteH < 0 && lus.indexOf(source[cle]) < lus.length - 2) return;
        const part = resteH / heures;
        const c = resteH < 0 ? 'rouge'
                : resteH <= seuilOrangeHeures(heures) ? 'orange' : 'vert';
@@ -4584,7 +4588,9 @@ function ouvrirPremierePeriode() {
         de toute l'application (STATE.jour), qui faisait ensuite saisir les
         relevés au 15 du mois choisi. */
      const mois = STATE.moisFrigo || monthKey(today());
-     const fifo = await calculFIFO(mois);
+     /* 4 mois, comme la Traçabilité : un produit qu'elle montre en cours
+        doit pouvoir être retiré ici. */
+     const fifo = await calculFIFO(mois, 4);
      const r = fifo.filter(f => f.c === 'rouge'), o = fifo.filter(f => f.c === 'orange'), v = fifo.filter(f => f.c === 'vert');
    
      $('#vue-actions').innerHTML = '<input type="month" id="mm" value="' + mois + '" style="width:auto;min-height:42px">';
