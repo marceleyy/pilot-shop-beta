@@ -3342,16 +3342,29 @@ function voirInventaire(h, partie) {
 function carteValeurStock(precedent, secPrec, bouton) {
   const vf = precedent ? valeurStock(precedent.lignes, precedent.prix) : { total: 0, sansPrix: 0 };
   const vs = secPrec ? valeurStock(secPrec.lignes, secPrec.prix) : { total: 0, sansPrix: 0 };
-  if (!(vf.total + vs.total > 0)) return '';
-  const sp = vf.sansPrix + vs.sansPrix;
-  return carte('<div class="ch"><h2>Valeur du stock actuel</h2></div>' +
-    '<div class="kpi" style="margin-top:6px"><div class="v">' + eur(vf.total + vs.total) + ' HT</div></div>' +
-    '<div class="mini">Chambre froide ' + eur(vf.total) + (precedent ? ' (' + esc(fmtDC(precedent.jour)) + ')' : '') +
-    ' · Sec ' + eur(vs.total) + (secPrec ? ' (' + esc(fmtDC(secPrec.jour)) + ')' : '') +
-    (sp ? ' · ' + sp + ' ' + accord(sp, 'produit compté', 'produits comptés') + ' sans prix' : '') +
-    '</div>' +
-    (bouton ? '<button class="btn clair sm" style="margin-top:10px" data-valstock>Détail et export</button>' : ''),
-    'solide');
+  const total = vf.total + vs.total;
+  if (!(total > 0)) return '';
+  /* Une tuile par zone : sous-total, date du comptage, part du total et
+     produits sans prix. Froid en pistacchio, sec en marron (charte). */
+  /* Parts arrondies une fois : la seconde complète à 100 %. */
+  const partF = Math.round(vf.total / total * 100);
+  const zone = (cls, nom, v, inv, part) => {
+    return '<div class="vs-zone ' + cls + '"><span class="vs-nom">' + nom + '</span>' +
+      (inv ? '<b class="vs-v">' + eur(v.total) + '</b>' +
+        '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' · <span class="vs-p">' + part + '\u00a0%</span></span>' +
+        (v.sansPrix ? '<span class="vs-sp">' + v.sansPrix + ' ' +
+          accord(v.sansPrix, 'produit sans prix', 'produits sans prix') + '</span>' : '')
+        : '<b class="vs-v vs-vide">Pas encore compté</b>') + '</div>';
+  };
+  const pf = Math.round(vf.total / total * 1000) / 10;
+  return carte('<div class="vstock"><div class="ch"><h2>Valeur du stock</h2></div>' +
+    '<div class="vs-total"><span class="vs-nom">Total HT</span><b>' + eur(total) + '</b></div>' +
+    '<div class="vs-barre" role="img" aria-label="Chambre froide ' + partF + ' %, sec ' +
+      (100 - partF) + ' %"><i class="vs-f" style="width:' + pf + '%"></i><i class="vs-s"></i></div>' +
+    '<div class="vs-zones">' + zone('vs-froid', 'Chambre froide', vf, precedent, partF) +
+      zone('vs-sec', 'Sec', vs, secPrec, 100 - partF) + '</div>' +
+    (bouton ? '<button class="btn clair sm" style="margin-top:12px" data-valstock>Détail et export</button>' : '') +
+    '</div>', 'solide');
 }
 
 V.inventaire = async function () {
