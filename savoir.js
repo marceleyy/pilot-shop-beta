@@ -31,7 +31,7 @@ TRACES.loupe = 'M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4.2-4.2';
 const SAVOIR = {
   prefixe: 'savoir:',
   prefixeMq: 'savoirmq:',
-  resultats: 12,
+  resultats: 20,
   joursMq: 30,
   texteMax: 20000,
   suggestions: ['Recettes', 'Boissons', 'DLC cake', 'kit allergène', 'Bactalim', 'chantilly', 'poids Classico', 'température livraison'],
@@ -57,7 +57,7 @@ const svRacine = m => (m.length > 3 && /[sx]$/.test(m) ? m.slice(0, -1) : m);
 /* Deux orthographes, un seul mot : « espresso » trouve les fiches
    « expresso », et l'inverse. Appliqué au texte comme à la question. */
 const SV_ALIAS = { espresso:'expresso', ristreto:'ristretto', capuccino:'cappuccino', cappucino:'cappuccino',
-  frappuccino:'frappe' };
+  frappuccino:'frappe', duree:'dlc', conservation:'dlc' };
 const svAlias = m => (Object.prototype.hasOwnProperty.call(SV_ALIAS, m) ? SV_ALIAS[m] : m);
 function svMots(s) {
   /* Mot vide tel quel (« dans », « nous ») ou une fois au singulier
@@ -106,6 +106,44 @@ const SV_BOISSONS = /\b(boisson|cafe|expresso|espresso|ristretto|americano|cappu
 const svEstBoisson = d => (d.fiche ? /Caf[ée]t[ée]ria/.test(d.categorie || '') : false) ||
   SV_BOISSONS.test(svNorm(d.titre).split(' ').map(svRacine).join(' '));
 
+/* Les durées de conservation de l'appli (DLC_RULES, config.js) entrent
+   aussi dans la loupe : « café » trouve les recettes ET la durée du lait
+   ouvert. Chaque règle porte en plus les produits ou boissons qui
+   l'utilisent (SV_LIES), cherchés sans être affichés. */
+const SV_LIES = {
+  lait: 'café cappuccino latte macchiato matcha chocolat chaud milkshake affogato boisson',
+  vegetal: 'lait avoine vegan café cappuccino latte matcha chocolat chaud milkshake boisson',
+  chantilly: 'café latte chocolat chaud crêpe gaufre coupe milkshake gourmand',
+  coulis: 'café latte gourmand crêpe gaufre coupe milkshake',
+  coulis_ambiant: 'café latte gourmand crêpe gaufre coupe milkshake',
+  coulis_seau: 'crêpe gaufre coupe',
+  topping: 'café latte gourmand crêpe gaufre coupe milkshake croquant',
+  matcha_poudre: 'thé latte boisson',
+  matcha_concentre: 'thé latte boisson',
+  chocolat_fontaine: 'chocolat chaud boisson',
+  eau_minerale: 'boisson', eau_carafe: 'boisson',
+  gelato: 'glace parfum affogato milkshake coupe', crepe: 'crêpe', crepe_negatif: 'crêpe'
+};
+const SV_ZONES = { positif:'au frigo 0/+4 °C', negatif:'à −13 °C', ambiant:'à température ambiante' };
+function svDuree(h) {
+  if (h % 24 || h < 72) return h + ' h';
+  const j = h / 24;
+  return j % 30 === 0 && j >= 60 ? (j / 30) + ' mois' : j + ' jours';
+}
+function svRegles() {
+  if (typeof DLC_RULES === 'undefined') return [];
+  return Object.keys(DLC_RULES).filter(k => k !== 'defaut' && DLC_RULES[k] && DLC_RULES[k].h).map(k => {
+    const r = DLC_RULES[k];
+    return {
+      id: 'dlc-' + k, regle: k, titre: 'DLC : ' + r.label,
+      categorie: 'Durées de conservation', source: 'Règles DLC de l’appli',
+      lies: SV_LIES[k] || '',
+      texte: 'Durée de conservation : ' + svDuree(r.h) + ', ' + (SV_ZONES[r.zone] || 'zone non précisée') + '.\n' +
+        'Comptée depuis l’ouverture, la fabrication ou la sortie du congélateur, comme sur l’étiquette du frigo virtuel.'
+    };
+  });
+}
+
 /* Index préparé une fois par ouverture de la loupe. */
 function svIndexer(docs) {
   return docs.map(d => ({
@@ -113,6 +151,7 @@ function svIndexer(docs) {
     t: svMots(d.titre),
     c: svMots((d.categorie || '') + ' ' + (d.source || '') + (svEstRecette(d) ? ' recette' : '') +
       (svEstBoisson(d) ? ' boisson' : '')),
+    l: svMots(d.lies || ''),
     x: svMots(d.texte)
   }));
 }
@@ -129,7 +168,8 @@ const svCompte = (m, mots) => mots.reduce((n, w) => n + (svVa(w, m) ? 1 : 0), 0)
 /* Mots-thèmes : seuls, ils listent tout le thème ; à côté d'autres mots, ils
    ne font que pousser le thème en tête (« recette crêpe » doit parler de
    crêpe, pas lister toutes les recettes). */
-const SV_THEMES = { recette: d => svEstRecette(d), boisson: d => svEstBoisson(d) };
+const svEstDlc = d => !!d.regle || /\b(dlc|duree|conservation)/.test(svNorm((d.categorie || '') + ' ' + (d.titre || '')));
+const SV_THEMES = { recette: d => svEstRecette(d), boisson: d => svEstBoisson(d), dlc: d => svEstDlc(d) };
 const svEstTheme = m => Object.prototype.hasOwnProperty.call(SV_THEMES, m);
 
 function svChercher(index, q) {
@@ -154,7 +194,7 @@ function svClasser(index, mots, comptes) {
   const exige = Math.max(1, Math.ceil(comptes.length / 2));
   /* Un mot rare pèse plus qu'un mot courant : dans « combien de temps
      tiramisu », c'est « tiramisu » qui compte, pas « temps ». */
-  const touche = (m, e) => svTouche(m, e.t) || svTouche(m, e.c) || svTouche(m, e.x);
+  const touche = (m, e) => svTouche(m, e.t) || svTouche(m, e.c) || svTouche(m, e.x) || svTouche(m, e.l);
   const poids = {};
   mots.forEach(m => {
     const df = index.reduce((n, e) => n + (touche(m, e) ? 1 : 0), 0);
@@ -164,9 +204,12 @@ function svClasser(index, mots, comptes) {
   index.forEach(e => {
     let trouves = 0, couverture = 0, score = 0;
     mots.forEach(m => {
-      const dansT = svTouche(m, e.t), dansC = svTouche(m, e.c), nX = Math.min(3, svCompte(m, e.x));
-      if ((dansT || dansC || nX) && comptes.indexOf(m) >= 0) { trouves++; couverture += poids[m]; }
-      score += poids[m] * ((dansT ? 6 : 0) + (dansC ? 2 : 0) + nX);
+      /* Produit lié (SV_LIES) : trouvé, mais après les recettes qui le
+         nomment. */
+      const dansT = svTouche(m, e.t), dansC = svTouche(m, e.c), nX = Math.min(3, svCompte(m, e.x)),
+        dansL = svTouche(m, e.l);
+      if ((dansT || dansC || nX || dansL) && comptes.indexOf(m) >= 0) { trouves++; couverture += poids[m]; }
+      score += poids[m] * ((dansT ? 6 : 0) + (dansC ? 2 : 0) + nX + (dansL ? 0.5 : 0));
     });
     if (trouves >= exige) liste.push({ d:e.d, couverture:couverture, score:score });
   });
@@ -253,7 +296,29 @@ let _svIndex = null;
    Remis à zéro à chaque écriture de ce module. */
 let _svLuA = 0;
 
-async function ouvrirLoupe(qInitiale) {
+/* Catégorie affichée : celle de l'entrée, sans le « Bibliothèque · » des
+   fiches (« Cafétéria » regroupe fiches et entrées de la base). */
+/* Catégories voisines regroupées : la base importée et les fiches ne les
+   nomment pas pareil (« Hygiène » / « Hygiène et nettoyage »). */
+const SV_FAMILLES = [
+  [/conservation|\bdlc\b|duree/, 'Durées de conservation'],
+  [/hygiene|nettoyage/, 'Hygiène et nettoyage'],
+  [/cafeteria|recette|boisson/, 'Recettes et boissons'],
+  [/allergen/, 'Allergènes'],
+  [/temperature|froid/, 'Températures et froid']
+];
+const svCategorie = d => {
+  const c = String(d.categorie || 'Sans catégorie').replace(/^Biblioth[èe]que · /, '');
+  const n = svNorm(c), f = SV_FAMILLES.filter(x => x[0].test(n))[0];
+  return f ? f[1] : c;
+};
+function svCategories(index) {
+  const n = {};
+  (index || []).forEach(e => { const c = svCategorie(e.d); n[c] = (n[c] || 0) + 1; });
+  return Object.keys(n).sort((a, b) => a.localeCompare(b, 'fr')).map(c => ({ nom:c, n:n[c] }));
+}
+
+async function ouvrirLoupe(qInitiale, catInitiale) {
   let q = qInitiale || '';
   showSheet(
     '<h2 id="sheet-titre">Loupe</h2>' +
@@ -264,23 +329,33 @@ async function ouvrirLoupe(qInitiale) {
     '<div id="sv-res" aria-live="polite"><div class="vide">Un instant…</div></div>' +
     '<div class="actions"><button class="btn clair" data-fermer>Fermer</button></div>');
   /* Fiches tout de suite, base de la boutique dès qu'elle est lue. */
-  const fiches = svFiches();
+  const fiches = svFiches().concat(svRegles());
   if (!_svIndex) { _svIndex = svIndexer(fiches); _svLuA = 0; }
-  let derniere = null;
+  let derniere = null, cat = catInitiale || '';
   const afficher = () => {
     const zone = $('#sv-res');
     if (!zone) return;
     q = $('#sv-q') ? $('#sv-q').value : q;
-    if (!svMots(q).length) {
+    if (!svMots(q).length && !cat) {
+      const cats = svCategories(_svIndex);
       zone.innerHTML =
+        '<div class="entete"><h3>Catégories</h3></div><div class="chips">' +
+        cats.map(c => '<button type="button" class="chip" data-sv-c="' + esc(c.nom) + '">' + esc(c.nom) +
+          ' <span class="mini">' + c.n + '</span></button>').join('') + '</div>' +
         '<div class="entete"><h3>Exemples</h3></div><div class="chips">' +
         SAVOIR.suggestions.map(s => '<button type="button" class="chip" data-sv-s="' + esc(s) + '">' + esc(s) + '</button>').join('') +
         '</div>';
       $$('#sv-res [data-sv-s]').forEach(b => b.onclick = () => { $('#sv-q').value = b.dataset.svS; afficher(); });
+      $$('#sv-res [data-sv-c]').forEach(b => b.onclick = () => { cat = b.dataset.svC; afficher(); });
       derniere = null;
       return;
     }
-    const r = svChercher(_svIndex, q);
+    const enCat = !!cat && !svMots(q).length;
+    const r = enCat
+      ? { mots:[], liste:_svIndex.map(e => e.d).filter(d => svCategorie(d) === cat)
+          .sort((a, b) => String(a.titre).localeCompare(String(b.titre), 'fr')).map(d => ({ d:d })) }
+      : svChercher(_svIndex, q);
+    if (enCat && !r.liste.length && baseLue) { cat = ''; afficher(); return; }
     derniere = { q:q, n:r.liste.length };
     if (!r.liste.length) {
       zone.innerHTML =
@@ -292,15 +367,19 @@ async function ouvrirLoupe(qInitiale) {
       if (aj) aj.onclick = () => ouvrirFormulaireSavoir({ titre:q.trim() }, () => ouvrirLoupe(q));
       return;
     }
-    zone.innerHTML = '<div class="stack">' + r.liste.map((x, i) =>
+    zone.innerHTML = (enCat ? '<div class="entete"><h3>' + esc(cat) + '</h3>' +
+      '<button type="button" class="btn fantome" id="sv-cats">‹ Catégories</button></div>' : '') +
+      '<div class="stack">' + r.liste.map((x, i) =>
       '<button type="button" class="menu-item" data-sv-i="' + i + '" style="text-align:left">' +
       '<span class="mi-tx"><span class="mi-t">' + svSurligner(x.d.titre, r.mots) + '</span>' +
       '<span class="mi-s">' + esc(x.d.categorie || 'Sans catégorie') + '</span>' +
       '<span class="mi-s" style="margin-top:4px">' + svExtrait(x.d.texte, r.mots) + '</span></span>' +
       '<span class="mi-fl">›</span></button>').join('') + '</div>';
+    if ($('#sv-cats')) $('#sv-cats').onclick = () => { cat = ''; afficher(); };
+    const c0 = enCat ? cat : '';
     $$('#sv-res [data-sv-i]').forEach(b => b.onclick = () => {
       noterSiVide();
-      svMontrer(r.liste[+b.dataset.svI].d, r.mots, () => ouvrirLoupe(q));
+      svMontrer(r.liste[+b.dataset.svI].d, r.mots, () => ouvrirLoupe(q, c0));
     });
   };
   /* Une question sans réponse n'est notée qu'une fois la saisie finie
@@ -311,7 +390,7 @@ async function ouvrirLoupe(qInitiale) {
   const noterSiVide = () => { if (baseLue && derniere && !derniere.n) svNoterManque(derniere.q); };
   let minuteur = null;
   const champ = $('#sv-q');
-  champ.oninput = () => { clearTimeout(minuteur); minuteur = setTimeout(afficher, 120); };
+  champ.oninput = () => { cat = ''; clearTimeout(minuteur); minuteur = setTimeout(afficher, 120); };
   champ.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(minuteur); afficher(); noterSiVide(); champ.blur(); } };
   champ.onchange = noterSiVide;
   afficher();
@@ -449,7 +528,7 @@ function montrerFiche(f) {
 
 /* Une entrée (ou une fiche trouvée par la loupe) en entier, avec sa source. */
 function svMontrer(d, mots, retour) {
-  const peutModifier = svEstManager() && !d.fiche;
+  const peutModifier = svEstManager() && !d.fiche && !d.regle;
   const f = d.fiche && typeof FICHES !== 'undefined' ? FICHES.filter(x => x.id === d.fiche)[0] : null;
   showSheet(
     (f ? ficheHtml(f, mots || []) : entreeHtml(d, mots || [])) +
@@ -525,7 +604,7 @@ function ouvrirFormulaireSavoir(pre, apres) {
   pre = pre || {};
   const modif = !!(pre.id && pre.at);
   const cats = [];
-  (_svIndex || []).forEach(e => { const c = e.d.categorie; if (c && !e.d.fiche && cats.indexOf(c) < 0) cats.push(c); });
+  (_svIndex || []).forEach(e => { const c = e.d.categorie; if (c && !e.d.fiche && !e.d.regle && cats.indexOf(c) < 0) cats.push(c); });
   showSheet(
     '<h2 id="sheet-titre">' + (modif ? 'Modifier l’info' : 'Ajouter une info') + '</h2>' +
     '<div class="champ"><label class="f" for="sv-t">Titre</label>' +
@@ -700,7 +779,7 @@ V.savoir = async function () {
   const [base, manques] = await Promise.all([lireSavoir(), svLireManques()]);
   if (STATE.view !== 'savoir') return;
   const fiches = svFiches();
-  _svIndex = svIndexer(base.concat(fiches));
+  _svIndex = svIndexer(base.concat(fiches, svRegles()));
   _svLuA = Date.now();
   const cats = base.map(e => e.categorie || 'Sans catégorie').filter((c, i, a) => a.indexOf(c) === i)
     .sort((a, b) => a.localeCompare(b, 'fr'));
