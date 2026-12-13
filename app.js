@@ -5919,23 +5919,37 @@ function modifierPeriode(per) {
    
    function ouvrirBouclier() {
      showSheet(
-       '<h2 id="sheet-titre">Registre pour un contrôle sanitaire</h2>' +
+       '<h2 id="sheet-titre">Registre de traçabilité</h2>' +
        '<p class="sub">Le document compile les relevés de température, le nettoyage et les lots ouverts, ' +
        'avec les noms et les heures de saisie.</p>' +
        '<div class="chips" id="bp">' +
        [[7, '7 jours'], [30, '30 jours'], [90, '3 mois']].map((x, i) =>
          '<button type="button" class="chip' + (i === 1 ? ' on' : '') + '" data-p="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+       /* Dates libres : les raccourcis ci-dessus remplissent ces deux champs. */
+       '<div class="grid g2" style="margin-top:12px">' +
+       '<div class="champ"><label class="f" for="bp-du">Du</label><input type="date" id="bp-du" value="' + addD(today(), -29) + '" max="' + today() + '"></div>' +
+       '<div class="champ" style="margin-top:0"><label class="f" for="bp-au">Au</label><input type="date" id="bp-au" value="' + today() + '" max="' + today() + '"></div></div>' +
        '<div class="alerte info" style="margin-top:16px"><span class="ai">•</span><div><b>Enregistrer en PDF</b>' +
        '<p>Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » comme destination.</p></div></div>' +
        '<div class="actions"><button class="btn clair" data-fermer>Annuler</button>' +
        '<button class="btn ciel" id="bg">Générer</button></div>');
    
-     let jours = 30;
      $$('#bp [data-p]').forEach(b => b.onclick = () => {
        $$('#bp .chip').forEach(x => x.classList.remove('on'));
-       b.classList.add('on'); jours = +b.dataset.p;
+       b.classList.add('on');
+       $('#bp-au').value = today(); $('#bp-du').value = addD(today(), -(+b.dataset.p - 1));
      });
-     $('#bg').onclick = async () => { closeSheet(); toast('Préparation du registre…'); await genererRegistre(jours); };
+     /* Une date changée à la main : plus aucun raccourci n'est actif. */
+     ['#bp-du', '#bp-au'].forEach(id => { $(id).oninput = $(id).onchange = () => $$('#bp .chip').forEach(x => x.classList.remove('on')); });
+     $('#bg').onclick = async () => {
+       const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
+       const du = $('#bp-du').value, au = $('#bp-au').value;
+       if (!ok(du) || !ok(au)) return toast('Choisissez les deux dates', 'erreur');
+       if (du > au) return toast('La date de début est après la date de fin', 'erreur');
+       if (au > today()) return toast('La date de fin ne peut pas être dans le futur', 'erreur');
+       if (joursEntre(du, au).length > 366) return toast('Une année au plus par registre', 'erreur');
+       closeSheet(); toast('Préparation du registre…'); await genererRegistre(du, au);
+     };
    }
    
    /* Lots ouverts du registre imprimé : une ligne par bac (clé + lot + date
@@ -5952,7 +5966,10 @@ function modifierPeriode(per) {
    async function lotsRegistre(moisReg, debut, fin) {
      /* Dates au format JJ/MM/AAAA, comme le reste du registre imprimé. */
      const fmtD = d => String(d).split('-').reverse().join('/');
-     const moisLus = [moisPrecedent(moisReg[0])].concat(moisReg);
+     /* Jusqu'au mois en cours : sur une période passée, le bac qui a remplacé
+        un lot peut avoir été ouvert après la date de fin choisie. */
+     const moisLus = [moisPrecedent(moisReg[0])];
+     for (let m = moisReg[0]; m <= monthKey(today()); m = monthKey(addD(m + '-28', 7))) moisLus.push(m);
      const recs = await Promise.all(moisLus.map(m => DB.get('lots:' + m, {})));
      const bacs = [], vus = {};
      moisLus.forEach((m, i) => Object.keys(recs[i] || {}).forEach(cle => {
@@ -6024,9 +6041,14 @@ function modifierPeriode(per) {
      return out;
    }
 
-   async function genererRegistre(jours) {
-     const fin = today(), debut = addD(fin, -(jours - 1));
+   async function genererRegistre(debut, fin) {
+     const jours = joursEntre(debut, fin).length;
      const temps = [], nets = [];
+     /* Jusqu'à un an de dates : les clés du registre sont demandées par
+        paquets (DB.prelire) au lieu de trois lectures par jour en série. */
+     const lotReg = DB.ouvrirLot();
+     try {
+     DB.prelire([].concat(...joursEntre(debut, fin).map(d => ['temp:' + d, 'hebdo:' + d, 'clean:' + d])));
      for (const d of joursEntre(debut, fin)) {
        const t = await DB.get('temp:' + d, null);
        if (t) temps.push({ d:d, t:t });
@@ -6062,6 +6084,7 @@ function modifierPeriode(per) {
                                   at: c[k].at || '' })) });
        }
      }
+     } finally { DB.fermerLot(lotReg); }
      /* Tous les mois couverts : un registre imprimé le 2 oubliait les lots
         ouverts fin du mois précédent, encore en vitrine. */
      const moisReg = joursEntre(debut, fin).map(monthKey).filter((m, i, a) => a.indexOf(m) === i);
@@ -6071,7 +6094,7 @@ function modifierPeriode(per) {
      $('#printview').innerHTML =
        '<div class="pv-h"><h1>Registre de traçabilité · ' + esc(APP.nom) + '</h1>' +
        '<div>' + esc(APP.site) + ' · du ' + fmtD(debut) + ' au ' + fmtD(fin) +
-       ' · période de gestion : ' + esc(libellePeriode(per)) +
+       (fin === today() ? ' · période de gestion : ' + esc(libellePeriode(per)) : '') +
        '<br>Édité le ' + new Date().toLocaleString(APP.locale) + ' par ' + esc(STATE.user.prenom) + '</div></div>' +
    
        '<div class="pv-s">1. Relevés de température des enceintes froides</div>' +
@@ -6131,7 +6154,7 @@ function modifierPeriode(per) {
        '. Chaque validation est associée au compte de la personne connectée.<br><br>' +
        'Nom du responsable : ____________________  Signature : ____________________  Date : ____ / ____ / ________</div>';
    
-     await feed('ok', STATE.user.prenom + ' a édité le registre de traçabilité sur ' + jours + ' jours');
+     await feed('ok', STATE.user.prenom + ' a édité le registre de traçabilité du ' + debut.split('-').reverse().join('/') + ' au ' + fin.split('-').reverse().join('/') + ' (' + jours + ' jours)');
      setTimeout(() => window.print(), 200);
    }
    
