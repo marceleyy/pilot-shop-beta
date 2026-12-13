@@ -4406,7 +4406,8 @@ V.lots = async function () {
       ? '<div class="entete" style="margin-top:20px"><h3>En cours de consommation</h3>' +
         '<span class="pousse mini num">' + enCours.length + '</span></div>' +
         (enCours.length ? '<div class="stack">' + enCours.map(f => {
-          const etat = f.c === 'rouge' ? pastille('bad', 'DLC dépassée le ' + fmtDC(f.limite))
+          const etat = f.sansDLC ? pastille('ok', 'Congélateur −20 °C · DLC fabricant')
+            : f.c === 'rouge' ? pastille('bad', 'DLC dépassée le ' + fmtDC(f.limite))
             : pastille(f.c === 'orange' ? 'warn' : 'ok', 'Jusqu’au ' + fmtDC(f.limite));
           return '<div class="lotl">' +
             '<span class="invn">' + esc(f.nom) +
@@ -4415,7 +4416,7 @@ V.lots = async function () {
             '<span class="invc">' + etat + '<br>' + esc(f.lot || '—') + '</span></div>';
         }).join('') + '</div>'
           : '<p class="cs">' + (partie === 'sec' ? 'Aucun produit sec' : 'Aucun produit de chambre froide') +
-            ' en cours. Un bac déclaré fini ou un produit jeté depuis le Frigo sort de cette liste.</p>') +
+            ' en cours. Un produit déclaré fini ou jeté depuis le Frigo sort de cette liste.</p>') +
         '<button type="button" class="btn clair bloc" id="lo-histo" style="margin-top:14px">' +
         'Voir l’historique des ouvertures (' + totaux[partie] + ')</button>'
       : '<button type="button" class="btn clair bloc" id="lo-cours" style="margin-top:20px">' +
@@ -4514,7 +4515,7 @@ function confirmerOuverture(r) {
        choisit Macarons, le même mot sera cherché dans leurs saveurs. */
     let famille = r.familleDetectee || '';
     let parfum  = r.parfum || '';
-    let taille  = r.volume || FOURNISSEUR.tailleParDefaut;
+    let taille  = r.volume || FOURNISSEUR.tailleScan || FOURNISSEUR.tailleParDefaut;
     /* Si le lot a la forme des macarons — L + 4 chiffres + lettre — on
        présélectionne les macarons ; si c'est la forme Amorino, une glace. */
     if (!famille && r.lot) {

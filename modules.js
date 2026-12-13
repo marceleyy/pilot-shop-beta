@@ -2322,6 +2322,11 @@ V.parametres = async function () {
      const hebdo = await DB.get('hebdo', null);
      appliquerAsynchrones(await DB.get('asynchrones', null));
      const decong = await DB.get('catalogue:decong', null).catch(() => null);
+     const congeles = await chargerCongeles().catch(() => new Set(CONGELES_DEFAUT));
+     /* Surgelés pouvant rester au −20 une fois entamés (glaces exclues :
+        elles vont en vitrine). */
+     const famCongel = FAMILLES_PRODUIT.filter(f => f.id !== 'glace' && f.id !== 'cremini' &&
+       DLC_RULES[f.dlc] && DLC_RULES[f.dlc].zone === 'negatif');
    
      $('#page').innerHTML =
        carte(entete('🗓️', 'Tâches hebdomadaires', 'Qui fait quoi, et quel jour.') +
@@ -2342,6 +2347,13 @@ V.parametres = async function () {
       '. L’équipe lance le minuteur depuis Ma journée et est prévenue quand c’est prêt.</p>' +
       '<label class="mini" style="display:flex;gap:8px;align-items:center;margin-top:12px">' +
       '<input type="checkbox" id="dc-actif"' + (decong && decong.actif ? ' checked' : '') + '> Afficher les minuteurs dans Ma journée</label>', 'solide') +
+
+    carte(entete('❄️', 'Gardés au congélateur −20 °C', 'Pas de date limite après ouverture.') +
+      '<p class="mini">Cochez ce qui reste au −20 °C une fois entamé : seule la DLC du fabricant compte. ' +
+      'Le Frigo et la Traçabilité ne les mettent jamais en « à jeter » ; l’équipe les déclare finis depuis le Frigo.</p>' +
+      famCongel.map(f => '<label class="mini" style="display:flex;gap:8px;align-items:center;margin-top:10px">' +
+        '<input type="checkbox" data-congel="' + esc(f.id) + '"' + (congeles.has(f.id) ? ' checked' : '') + '> ' +
+        esc(f.libelle) + '</label>').join(''), 'solide') +
 
     /* Horaires et fermeture temporaire dans la même carte : le manager cherchait
        la fermeture à côté des horaires et ne voyait pas la carte suivante. */
@@ -2476,6 +2488,14 @@ V.parametres = async function () {
       toast(on ? 'Minuteurs affichés dans Ma journée' : 'Minuteurs retirés de Ma journée');
     } catch (err) { e.target.checked = !on; toast('Enregistrement impossible, réessayez', 'erreur'); }
   };
+  $$('[data-congel]').forEach(cb => cb.onchange = async () => {
+    const familles = $$('[data-congel]').filter(x => x.checked).map(x => x.dataset.congel);
+    try {
+      await DB.set('catalogue:congeles', { familles: familles });
+      await chargerCongeles();
+      toast('Réglage enregistré');
+    } catch (err) { cb.checked = !cb.checked; toast('Enregistrement impossible, réessayez', 'erreur'); }
+  });
   $('#hb-resp').onclick   = attribuerResponsables;
   $$('[data-asyn]').forEach(b => b.onclick = () => modifierAsynchrone(b.dataset.asyn));
   $('#asyn-ajout').onclick = () => modifierAsynchrone(null);

@@ -841,6 +841,10 @@ const FOURNISSEUR = {
   taillesCourantes: [3, 5],
   taillesRares: [7],
   tailleParDefaut: 5,
+  /* Taille proposée au scan d'un bac quand l'étiquette ne la donne pas :
+     la boutique ouvre surtout des 3 L. tailleParDefaut reste celle des
+     calculs (bac sans taille connue). */
+  tailleScan: 3,
   /* Poids d'un litre de glace : la valeur du classeur des écarts, choisie par
      le manager pour que l'appli et le fichier Excel donnent les mêmes kilos.
      (L'étiquette Amorino donne 2,525 kg pour 3 L, soit 0,84167 kg/L.) */
@@ -1721,6 +1725,12 @@ const DECONGELATION = [
   { id:'tarte',    nom:'Tartes',   h:12 },
   { id:'tiramisu', nom:'Tiramisu', h:12 }
 ];
+
+/* Familles gardées au congélateur −20 °C une fois entamées : pas de durée
+   après ouverture, seule compte la DLC du fabricant. Réglable par boutique
+   (Réglages, « catalogue:congeles » = { familles:[…] }) ; sans réglage, ces
+   familles-là. */
+const CONGELES_DEFAUT = ['crepe', 'mac_classico', 'mac_grandioso', 'mac_trad'];
 
 /* Horaires — modifiables depuis le back-office */
 const HORAIRES_DEF = {
