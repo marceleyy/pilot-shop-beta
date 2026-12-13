@@ -355,7 +355,7 @@ async function ouvrirLoupe(qInitiale, catInitiale) {
       ? { mots:[], liste:_svIndex.map(e => e.d).filter(d => svCategorie(d) === cat)
           .sort((a, b) => String(a.titre).localeCompare(String(b.titre), 'fr')).map(d => ({ d:d })) }
       : svChercher(_svIndex, q);
-    if (enCat && !r.liste.length) { cat = ''; afficher(); return; }
+    if (enCat && !r.liste.length && baseLue) { cat = ''; afficher(); return; }
     derniere = { q:q, n:r.liste.length };
     if (!r.liste.length) {
       zone.innerHTML =
