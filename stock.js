@@ -4279,7 +4279,7 @@ V.lots = async function () {
      listé tant qu'il n'est pas retiré. L'historique des ouvertures reste à un
      appui ; le registre imprimé lit « lots: » et n'est pas touché. */
   const histo = STATE.lotsVue === 'histo';
-  const fifo = await calculFIFO(monthKey(today())).catch(() => []);
+  const fifo = await calculFIFO(monthKey(today()), 4).catch(() => []);
   const enCoursPar = { froid: [], sec: [] };
   fifo.forEach(f => enCoursPar[fifoEstSec(f) ? 'sec' : 'froid'].push(f));
   const enCours = enCoursPar[partie];
@@ -4347,7 +4347,7 @@ V.lots = async function () {
             '<span class="invc">' + etat + '<br>' + esc(f.lot || '—') + '</span></div>';
         }).join('') + '</div>'
           : '<p class="cs">' + (partie === 'sec' ? 'Aucun produit sec' : 'Aucun produit de chambre froide') +
-            ' en cours. Un produit fini ou jeté depuis le Frigo sort de cette liste.</p>') +
+            ' en cours. Un bac déclaré fini ou un produit jeté depuis le Frigo sort de cette liste.</p>') +
         '<button type="button" class="btn clair bloc" id="lo-histo" style="margin-top:14px">' +
         'Voir l’historique des ouvertures (' + totaux[partie] + ')</button>'
       : '<button type="button" class="btn clair bloc" id="lo-cours" style="margin-top:20px">' +

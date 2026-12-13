@@ -1747,6 +1747,8 @@ function renderNav() {
    /* Redessiner la vue courante ne doit pas renvoyer l'équipe en haut de page :
      cocher la 18e tâche de la check-liste faisait perdre la position à chaque fois. */
   const memeVue = (STATE.view === id);
+  /* Revenir à la Traçabilité depuis un autre écran : produits en cours. */
+  if (!memeVue) STATE.lotsVue = null;
   const scrollAvant = window.scrollY || document.documentElement.scrollTop || 0;
   /* Changer d'écran ramène au jour en cours. La date restait sinon sur la
      veille consultée dans Nettoyage ou Caisse, et Ma journée, Réassort,
@@ -4511,17 +4513,19 @@ function ouvrirPremierePeriode() {
    /* Mois précédent d'une clé « AAAA-MM ». */
    const moisPrecedent = m => isoOf(new Date(+String(m).slice(0, 4), +String(m).slice(5, 7) - 2, 15)).slice(0, 7);
 
-   async function calculFIFO(mois) {
+   async function calculFIFO(mois, nbMois) {
      /* Le mois précédent est lu aussi : un produit ouvert le 30 périme le mois
         suivant, et il disparaissait des produits ouverts — et des alertes — dès le
         1er. Pour une même clé, l'ouverture du mois le plus récent l'emporte,
         comme à l'intérieur d'un mois. On garde le mois d'origine de chaque
-        lot : c'est sous lui qu'on le marque jeté. */
-     const prec = moisPrecedent(mois);
-     const recPrec = await DB.get('lots:' + prec, {});
-     const recMois = await DB.get('lots:' + mois, {});
+        lot : c'est sous lui qu'on le marque jeté.
+        nbMois (2 par défaut) : la Traçabilité en lit 4, pour garder un
+        macaron traditionnel (90 j) ou un seau de coulis (60 j) entamé. */
+     const lus = [mois];
+     while (lus.length < Math.max(2, nbMois || 2)) lus.unshift(moisPrecedent(lus[0]));
+     const recs = await Promise.all(lus.map(m => DB.get('lots:' + m, {})));
      const rec = {}, source = {};
-     [[prec, recPrec], [mois, recMois]].forEach(([m, r]) => Object.keys(r || {}).forEach(cle => {
+     lus.map((m, i) => [m, recs[i]]).forEach(([m, r]) => Object.keys(r || {}).forEach(cle => {
        if (!r[cle]) return;
        rec[cle] = r[cle]; source[cle] = m;
      }));
