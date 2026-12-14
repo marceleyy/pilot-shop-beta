@@ -59,7 +59,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
          if (!f) return resolve(null);
          try {
            const { canvas } = await chargerImage(f, PREUVE.cotePx);
-           const url = canvas.toDataURL('image/jpeg', PREUVE.qualite);
+           const url = compresserPreuve(canvas);
            canvas.width = 0; canvas.height = 0;
            resolve({ img:url, at:nowISO(), par:STATE.user.prenom, poids:Math.round(url.length * 0.75 / 1024) });
          } catch (e) { toast('Photo illisible', 'erreur'); resolve(null); }
@@ -68,6 +68,31 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      });
    }
    
+   /* Une scène chargée (terrasse, inox plein de reflets) sortait à 120 Ko au
+      lieu des 40 Ko prévus : quatre photos remplissaient la journée et la
+      cinquième était refusée (14/12, Paccard : 488 Ko pour 4 photos). On
+      baisse la qualité, puis la taille, jusqu'à passer sous la cible. */
+   function compresserPreuve(canvas) {
+     let url = canvas.toDataURL('image/jpeg', PREUVE.qualite);
+     for (const q of [0.35, 0.28]) {
+       if (url.length <= PREUVE.cibleCar) return url;
+       url = canvas.toDataURL('image/jpeg', q);
+     }
+     for (const cote of [480, 400]) {
+       if (url.length <= PREUVE.cibleCar) return url;
+       const r = cote / Math.max(canvas.width, canvas.height);
+       if (r >= 1) continue;
+       const pt = document.createElement('canvas');
+       pt.width = Math.round(canvas.width * r); pt.height = Math.round(canvas.height * r);
+       const ctx = pt.getContext('2d');
+       ctx.imageSmoothingQuality = 'high';
+       ctx.drawImage(canvas, 0, 0, pt.width, pt.height);
+       url = pt.toDataURL('image/jpeg', 0.35);
+       pt.width = 0; pt.height = 0;
+     }
+     return url;
+   }
+
    async function attacherPreuve(jour, cleTache, libelle) {
      const p = await prendrePhoto();
      if (!p) return null;
@@ -80,12 +105,14 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
         en silence. Mesuré le 14 septembre : 511 Ko pour neuf photos, il n'en
         restait que six avant blocage.
         On borne donc au poids, avec une marge sous le seuil. */
-     const POIDS_MAX = Math.round(OFFLINE.tailleMaxOctets * 0.65);   // ~570 Ko
+     /* 0,65 ne laissait que quatre photos lourdes ; 0,8 garde 180 Ko de marge
+        sous le seuil d'envoi pour les libellés et la réunion avec la base. */
+     const POIDS_MAX = Math.round(OFFLINE.tailleMaxOctets * 0.8);    // ~720 Ko
      const poidsActuel = JSON.stringify(l).length;
      const poidsNouvelle = (p.img || '').length;
 
      if (poidsActuel + poidsNouvelle > POIDS_MAX) {
-       toast('Trop de photos aujourd’hui : celle-ci ne peut pas être ajoutée', 'erreur');
+       toast('Journée pleine : touchez une photo ratée ou en double pour la supprimer, puis reprenez-en une', 'erreur');
        await feed('warn', 'Photo refusée : la journée atteint ' +
          Math.round(poidsActuel / 1024) + ' Ko. Supprimez-en une pour en reprendre.');
        return null;
@@ -1076,7 +1103,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
         ensuite l'inventaire sur le bon onglet. */
      const urgente = !!t.urgent;
      return '<div class="tache' + (faite ? ' on' : '') + (lie ? ' liee' : '') +
-       (urgente ? ' urgente' : '') + '">' +
+       (urgente ? ' urgente' : '') + '" data-ordre="' + n + '">' +
      '<span class="tnum">' + (urgente ? '!' : n) + '</span>' +
      (lie || urgente
        ? '<span class="box" aria-hidden="true">' + (urgente ? '' : '✓') + '</span>'
@@ -1167,8 +1194,13 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
              '<p class="mini">Aucune procédure ni relevé à saisir aujourd’hui.</p>', 'solide')
    
          : (function () {
-         /* Numérotation continue sur toute la procédure, tous blocs confondus. */
+         /* Numérotation continue sur toute la procédure, tous blocs confondus :
+            chaque tâche garde son numéro d'origine même une fois déplacée. */
          let n = 0;
+         const lignes = blocs.map(b => b.taches.map(t => ({ t: t, n: ++n })));
+         /* Dans chaque bloc : urgentes, puis à faire, puis faites en bas. */
+         const rang = x => (x.t.urgent ? 0 : estFaite(x.t) ? 2 : 1);
+         const trier = l => l.slice().sort((a, b) => rang(a) - rang(b) || a.n - b.n);
          const vp = rec['_valide_' + phase];
          return carte(entete(PHASES.filter(p => p.id === phase)[0].icone,
            (phase === 'ouverture' ? 'Procédure d’ouverture'
@@ -1179,8 +1211,8 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
             (total ? Math.round(faits / total * 100) : 0) + '%"></i></div>' +
             (vp ? '<div class="alerte ok" style="margin-bottom:14px"><span class="ai">•</span>' +
               '<div><b>Procédure validée</b><p>Par ' + esc(vp.par) + ' à ' + heure(vp.at) + '.</p></div></div>' : '') +
-            blocs.map(b => (blocs.length > 1 ? '<div class="entete"><h3>' + esc(b.bloc) + '</h3></div>' : '') +
-              '<div class="stack">' + b.taches.map(t => ligne(t, ++n)).join('') + '</div>').join('') +
+            blocs.map((b, i) => (blocs.length > 1 ? '<div class="entete"><h3>' + esc(b.bloc) + '</h3></div>' : '') +
+              '<div class="stack">' + trier(lignes[i]).map(x => ligne(x.t, x.n)).join('') + '</div>').join('') +
             '<button class="btn ' + (vp ? 'clair' : 'menthe') + ' bloc xl" id="valproc" style="margin-top:18px">' +
             (vp ? '✓ Déjà validée, revalider'
                 : 'Valider la procédure' + (faits < total ? ' (' + (total - faits) + ' restante' + (total - faits > 1 ? 's' : '') + ')' : '')) +
@@ -1224,6 +1256,26 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
     const tm = ligne2.querySelector('.tm');
     if (tm) tm.textContent = actif ? STATE.user.prenom + ' · ' + heure(nowISO()) : '';
     vibrer(UI.vibration.ok);
+    /* Faite : elle descend en bas de son bloc ; décochée : elle reprend sa
+       place parmi celles à faire. Même règle que le tri du premier affichage,
+       et ses vignettes photo la suivent. Le déplacement attend un instant :
+       on voit la coche, et un second appui rapide ne tombe pas sur la tâche
+       suivante remontée sous le doigt. */
+    clearTimeout(ligne2._deplace);
+    ligne2._deplace = setTimeout(() => {
+      const pile = ligne2.parentElement;
+      if (!pile) return;
+      const avaitFocus = document.activeElement === b;
+      const vg = ligne2.nextElementSibling;
+      const suit = vg && vg.classList.contains('vignettes') ? vg : null;
+      const cle = el => [el.classList.contains('urgente') ? 0 : el.classList.contains('on') ? 2 : 1, +el.dataset.ordre || 0];
+      const k = cle(ligne2);
+      const apres = Array.from(pile.children).filter(x => x !== ligne2 && x.classList.contains('tache'))
+        .filter(x => { const c = cle(x); return c[0] > k[0] || (c[0] === k[0] && c[1] > k[1]); })[0];
+      pile.insertBefore(ligne2, apres || null);
+      if (suit) pile.insertBefore(suit, ligne2.nextSibling);
+      if (avaitFocus) b.focus({ preventScroll: true });
+    }, 400);
 
     /* Compteur et barre d'avancement, recalculés sans tout reconstruire — avec
        la MÊME règle que l'affichage initial. Compter les cases du DOM oubliait
@@ -1970,13 +2022,16 @@ V.hebdo = async function () {
         : ''), 'solide') +
 
     (taches.length
-      ? '<div class="stack" style="margin-top:12px">' + taches.map((t, i) => {
+      /* Faites en bas, à faire en haut ; chacune garde son numéro d'origine. */
+      ? '<div class="stack" style="margin-top:12px">' + taches.map((t, i) => ({ t: t, n: i + 1 }))
+          .sort((a, b) => (!!(rec[a.t.id] && rec[a.t.id].ok) - !!(rec[b.t.id] && rec[b.t.id].ok)) || a.n - b.n)
+          .map(({ t, n }) => {
           const v = rec[t.id] || {};
           const ph = photosDe(t.id);
           const assignee = t.assignee ? (EQUIPE.filter(e => e.id === t.assignee)[0] || {}).prenom : null;
           return carte(
             '<div class="rang" style="align-items:flex-start">' +
-            '<span class="stepnum">' + (i + 1) + '</span>' +
+            '<span class="stepnum">' + n + '</span>' +
             '<div style="flex:1;min-width:0">' +
             '<b style="font-size:15.5px;line-height:1.3;display:block">' + esc(t.libelle) + '</b>' +
             '<div class="mini" style="margin-top:4px">' +
@@ -2951,13 +3006,16 @@ V.clean = async function () {
       : '') + '</div>' +
 
     (taches.length
-      ? '<div class="stack" style="margin-top:12px">' + taches.map((t, i) => {
+      /* Faites en bas, à faire en haut ; chacune garde son numéro d'origine. */
+      ? '<div class="stack" style="margin-top:12px">' + taches.map((t, i) => ({ t: t, n: i + 1 }))
+          .sort((a, b) => (!!(rec[a.t.id] && rec[a.t.id].ok) - !!(rec[b.t.id] && rec[b.t.id].ok)) || a.n - b.n)
+          .map(({ t, n }) => {
           const v = rec[t.id] || {};
           const ph = photosDe(t.id);
           const qui = t.assignee ? (EQUIPE.filter(e => e.id === t.assignee)[0] || {}).prenom : null;
           return carte(
             '<div class="tache' + (v.ok ? ' on' : '') + '">' +
-            '<span class="tnum">' + (i + 1) + '</span>' +
+            '<span class="tnum">' + n + '</span>' +
             '<button class="box" data-hb="' + esc(t.id) + '">✓</button>' +
             '<span class="tx"><span class="tn">' + esc(t.libelle) + '</span>' +
             '<span class="tm">' + (v.ok ? esc(v.par) + ' · ' + heure(v.at)
