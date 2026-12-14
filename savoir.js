@@ -103,8 +103,8 @@ const svEstRecette = d => !!d.recette || /recett/.test(svNorm((d.categorie || ''
 /* Une boisson : fiche de la Cafétéria, ou titre qui nomme une boisson.
    « boissons » seul les liste toutes, comme « recettes ». */
 const SV_BOISSONS = /\b(boisson|cafe|expresso|espresso|ristretto|americano|cappuccino|latte|macchiato|the|matcha|chocolat chaud|milkshake|shake|frappe|affogato|sorbet drink|smoothie|limonade)(?![a-z])/;
-const svEstBoisson = d => (d.fiche ? /Caf[ée]t[ée]ria/.test(d.categorie || '') : false) ||
-  SV_BOISSONS.test(svNorm(d.titre).split(' ').map(svRacine).join(' '));
+const svEstBoisson = d => !d.regle && ((d.fiche ? /Caf[ée]t[ée]ria/.test(d.categorie || '') : false) ||
+  SV_BOISSONS.test(svNorm(d.titre).split(' ').map(svRacine).join(' ')));
 
 /* Les durées de conservation de l'appli (DLC_RULES, config.js) entrent
    aussi dans la loupe : « café » trouve les recettes ET la durée du lait
