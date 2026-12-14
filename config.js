@@ -716,10 +716,10 @@ const FICHES = [
   },
   {
     id: 'f24', cat: 'Cafétéria', titre: 'Déca', icone: '☕', duree: '1 min',
-    resume: 'Un déca : capsule déca, gobelet expresso, 40 ml.',
+    resume: 'Un déca : capsule déca, gobelet expresso.',
     etapes: [
       'Poser le gobelet expresso sous la tête, insérer une capsule déca.',
-      'Couler 40 ml.',
+      'Couler comme un expresso.',
       'Éjecter la capsule, servir avec une bûchette de sucre et une serviette.'
     ],
     securite: 'Gobelet brûlant : le tenir par la bague.',
@@ -767,7 +767,7 @@ const FICHES = [
     resume: '110 ml de lait, 10 g de coulis et 5 g de garniture.',
     etapes: [
       'Purger la buse vapeur, puis chauffer 110 ml de lait sans le faire bouillir.',
-      'Préparer comme un latte macchiato, avec 10 g de coulis et 5 g de garniture.',
+      'Ajouter 10 g de coulis et 5 g de garniture.',
       'Purger la buse vapeur avant et après, puis l’essuyer aussitôt.'
     ],
     securite: 'Allergène : lait. Ne jamais remousser un lait déjà chauffé. Lait d’avoine possible.',
@@ -793,7 +793,7 @@ const FICHES = [
       'Compléter avec le lait chauffé et légèrement moussé.',
       'Purger la buse vapeur avant et après, puis l’essuyer aussitôt.'
     ],
-    securite: 'Allergène : lait. Ne jamais remousser un lait déjà chauffé. Concentré au frigo 0/+4 °C, 48 h ; poudre ouverte, 2 mois.',
+    securite: 'Gobelet brûlant : le tenir par la bague. Allergène : lait. Ne jamais remousser un lait déjà chauffé. Lait d’avoine possible. Concentré au frigo 0/+4 °C, 48 h ; poudre ouverte, 2 mois.',
     validite: 'À la commande, jamais à l’avance.'
   },
   {
@@ -823,14 +823,14 @@ const FICHES = [
       'Lait d’avoine et sorbets uniquement dans le bol, puis mixer.',
       'Jamais de wafer : il contient lait et œufs.'
     ],
-    securite: 'Sorbets seulement. Toujours vérifier la page Allergènes avant de servir.',
+    securite: 'Sorbets seulement. Allergènes : ceux des parfums. Toujours vérifier la page Allergènes avant de servir.',
     validite: 'À la commande, jamais à l’avance.'
   },
   {
     id: 'f30', cat: 'Cafétéria', titre: 'Sorbet drink', icone: '🥤', duree: '2 min',
-    resume: '150 ml d’eau à la place du lait.',
+    resume: 'Un milkshake avec 150 ml d’eau à la place du lait.',
     etapes: [
-      '150 ml d’eau et les sorbets dans le bol, puis mixer.'
+      'Comme un milkshake, avec 150 ml d’eau à la place du lait : 2 boules de 80 g, mixer 40 s.'
     ],
     securite: 'Toujours vérifier la page Allergènes avant de servir.',
     validite: 'À la commande, jamais à l’avance.'
@@ -859,16 +859,18 @@ const FICHES = [
     id: 'f20', cat: 'Cafétéria', titre: 'Iced americano', icone: '🧊', duree: '1 min',
     resume: 'Un americano avec 70 g de glaçons.',
     etapes: [
-      'La recette de l’americano, avec 70 g de glaçons.'
+      'La recette de l’americano, avec 70 g de glaçons.',
+      'Le soir : machine à glaçons et pelle nettoyées au Bactalim.'
     ],
-    securite: 'Glaçons pris à la pelle. Sacs de glaçons gardés au −20 °C jusqu’à leur date. Allergène : lait.',
+    securite: 'Glaçons pris à la pelle. Sacs de glaçons gardés au −20 °C jusqu’à leur date.',
     validite: 'À la commande, jamais à l’avance.'
   },
   {
     id: 'f33', cat: 'Cafétéria', titre: 'Iced latte macchiato', icone: '🧊', duree: '1 min',
     resume: 'Un latte macchiato avec 70 g de glaçons.',
     etapes: [
-      'La recette du latte macchiato, avec 70 g de glaçons.'
+      'La recette du latte macchiato, avec 70 g de glaçons.',
+      'Le soir : machine à glaçons et pelle nettoyées au Bactalim.'
     ],
     securite: 'Glaçons pris à la pelle. Sacs de glaçons gardés au −20 °C jusqu’à leur date. Allergène : lait.',
     validite: 'À la commande, jamais à l’avance.'
@@ -877,7 +879,8 @@ const FICHES = [
     id: 'f34', cat: 'Cafétéria', titre: 'Iced latte gourmand', icone: '🧊', duree: '1 min',
     resume: 'Un latte gourmand avec 70 g de glaçons.',
     etapes: [
-      'La recette du latte gourmand, avec 70 g de glaçons.'
+      'La recette du latte gourmand, avec 70 g de glaçons.',
+      'Le soir : machine à glaçons et pelle nettoyées au Bactalim.'
     ],
     securite: 'Glaçons pris à la pelle. Sacs de glaçons gardés au −20 °C jusqu’à leur date. Allergène : lait.',
     validite: 'À la commande, jamais à l’avance.'
@@ -887,7 +890,7 @@ const FICHES = [
     resume: '80 ml de café pour 200 g.',
     etapes: [
       '80 ml de café pour 200 g.',
-      'Le soir : machine à frappé, machine à glaçons et pelle nettoyées.'
+      'Le soir : machine à glaçons et pelle nettoyées au Bactalim.'
     ],
     securite: 'Glaçons pris à la pelle. Sacs de glaçons gardés au −20 °C jusqu’à leur date. Allergène : lait.',
     validite: 'À la commande, jamais à l’avance.'
