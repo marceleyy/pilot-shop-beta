@@ -59,7 +59,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
          if (!f) return resolve(null);
          try {
            const { canvas } = await chargerImage(f, PREUVE.cotePx);
-           const url = canvas.toDataURL('image/jpeg', PREUVE.qualite);
+           const url = compresserPreuve(canvas);
            canvas.width = 0; canvas.height = 0;
            resolve({ img:url, at:nowISO(), par:STATE.user.prenom, poids:Math.round(url.length * 0.75 / 1024) });
          } catch (e) { toast('Photo illisible', 'erreur'); resolve(null); }
@@ -68,6 +68,31 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      });
    }
    
+   /* Une scène chargée (terrasse, inox plein de reflets) sortait à 120 Ko au
+      lieu des 40 Ko prévus : quatre photos remplissaient la journée et la
+      cinquième était refusée (14/12, Paccard : 488 Ko pour 4 photos). On
+      baisse la qualité, puis la taille, jusqu'à passer sous la cible. */
+   function compresserPreuve(canvas) {
+     let url = canvas.toDataURL('image/jpeg', PREUVE.qualite);
+     for (const q of [0.35, 0.28]) {
+       if (url.length <= PREUVE.cibleCar) return url;
+       url = canvas.toDataURL('image/jpeg', q);
+     }
+     for (const cote of [480, 400]) {
+       if (url.length <= PREUVE.cibleCar) return url;
+       const r = cote / Math.max(canvas.width, canvas.height);
+       if (r >= 1) continue;
+       const pt = document.createElement('canvas');
+       pt.width = Math.round(canvas.width * r); pt.height = Math.round(canvas.height * r);
+       const ctx = pt.getContext('2d');
+       ctx.imageSmoothingQuality = 'high';
+       ctx.drawImage(canvas, 0, 0, pt.width, pt.height);
+       url = pt.toDataURL('image/jpeg', 0.35);
+       pt.width = 0; pt.height = 0;
+     }
+     return url;
+   }
+
    async function attacherPreuve(jour, cleTache, libelle) {
      const p = await prendrePhoto();
      if (!p) return null;
@@ -80,12 +105,14 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
         en silence. Mesuré le 14 septembre : 511 Ko pour neuf photos, il n'en
         restait que six avant blocage.
         On borne donc au poids, avec une marge sous le seuil. */
-     const POIDS_MAX = Math.round(OFFLINE.tailleMaxOctets * 0.65);   // ~570 Ko
+     /* 0,65 ne laissait que quatre photos lourdes ; 0,8 garde 180 Ko de marge
+        sous le seuil d'envoi pour les libellés et la réunion avec la base. */
+     const POIDS_MAX = Math.round(OFFLINE.tailleMaxOctets * 0.8);    // ~720 Ko
      const poidsActuel = JSON.stringify(l).length;
      const poidsNouvelle = (p.img || '').length;
 
      if (poidsActuel + poidsNouvelle > POIDS_MAX) {
-       toast('Trop de photos aujourd’hui : celle-ci ne peut pas être ajoutée', 'erreur');
+       toast('Journée pleine : touchez une photo ratée ou en double pour la supprimer, puis reprenez-en une', 'erreur');
        await feed('warn', 'Photo refusée : la journée atteint ' +
          Math.round(poidsActuel / 1024) + ' Ko. Supprimez-en une pour en reprendre.');
        return null;

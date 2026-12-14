@@ -1786,6 +1786,7 @@ const PREUVE = {
   actif: true,
   cotePx: 640,           // suffisant pour constater, assez léger pour tenir en base
   qualite: 0.45,
+  cibleCar: 55000,       // ≈ 40 Ko : au-delà, la photo est recompressée
   maxParJour: 12,        // au-delà, le quota du navigateur explose
   purgeJours: 90,        // trois mois, puis les photos sont effacées
   /* Toute tâche non quotidienne exige une photo : c'est justement celle qu'on
