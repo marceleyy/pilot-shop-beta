@@ -766,8 +766,9 @@ const FICHES = [
     id: 'f26', cat: 'Cafétéria', titre: 'Latte gourmand', icone: '☕', duree: '2 min',
     resume: '110 ml de lait, 10 g de coulis et 5 g de garniture.',
     etapes: [
-      'Purger la buse vapeur, puis chauffer 110 ml de lait sans le faire bouillir.',
+      'Chauffer 110 ml de lait sans le faire bouillir.',
       'Ajouter 10 g de coulis et 5 g de garniture.',
+      'Café : à confirmer par le manager (la formation ne le précise pas).',
       'Purger la buse vapeur avant et après, puis l’essuyer aussitôt.'
     ],
     securite: 'Allergène : lait. Ne jamais remousser un lait déjà chauffé. Lait d’avoine possible.',
@@ -890,9 +891,9 @@ const FICHES = [
     resume: '80 ml de café pour 200 g.',
     etapes: [
       '80 ml de café pour 200 g.',
-      'Le soir : machine à glaçons et pelle nettoyées au Bactalim.'
+      'Le soir : nettoyer la machine à frappé.'
     ],
-    securite: 'Glaçons pris à la pelle. Sacs de glaçons gardés au −20 °C jusqu’à leur date. Allergène : lait.',
+    securite: 'Toujours vérifier la page Allergènes avant de servir.',
     validite: 'À la commande, jamais à l’avance.'
   },
   {
