@@ -81,7 +81,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      for (const cote of [480, 400]) {
        if (url.length <= PREUVE.cibleCar) return url;
        const r = cote / Math.max(canvas.width, canvas.height);
-       if (r >= 1) break;
+       if (r >= 1) continue;
        const pt = document.createElement('canvas');
        pt.width = Math.round(canvas.width * r); pt.height = Math.round(canvas.height * r);
        const ctx = pt.getContext('2d');
