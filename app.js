@@ -2404,7 +2404,7 @@ async function purgerLocalAncien() {
        ecrit = true;
        await cumulerPertesMois(j);
        await feed('warn', STATE.user.prenom + ' a jeté ' + nombre + ' × ' + produit +
-         (sv.t ? ' (' + g * nombre + ' g)' : ''));
+         ' (' + g * nombre + ' g)');
        toast('Perte enregistrée');
        rendre('pertes');
        } catch (e) {
@@ -2413,10 +2413,11 @@ async function purgerLocalAncien() {
          if (!ecrit) {
            if (rec && liste.indexOf(rec) >= 0) liste.splice(liste.indexOf(rec), 1);
            toast('Perte non enregistrée, réessayez', 'erreur');
+           /* Verrou relâché seulement sur échec : après succès, la page est
+              redessinée (rendre, non attendu) et l'ancien bouton reste bloqué. */
+           svEnregistrer.enCours = false;
+           if ($('#sa')) $('#sa').disabled = false;
          } else { toast('Perte enregistrée'); rendre('pertes'); }
-       } finally {
-         svEnregistrer.enCours = false;
-         if ($('#sa')) $('#sa').disabled = false;
        }
      };
 
