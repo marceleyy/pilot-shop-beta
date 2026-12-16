@@ -2330,7 +2330,7 @@ async function purgerLocalAncien() {
 
      /* --- Glace servie : contenant, taille (boules), nombre, parfums. --- */
      const sv = { c:PERTES_SERVIES[0], t:null, motif:'casse', parfums:[] };
-     const svGrammes = () => sv.c.tailles ? (sv.t ? sv.t.g : 0) : Math.max(0, num(($('#sgr') || {}).value));
+     const svGrammes = () => sv.c.tailles ? (sv.t ? sv.t.g : 0) : Math.max(0, Math.round(num(($('#sgr') || {}).value)));
      const svMaj = () => {
        const n = num($('#sn').value);
        const g = svGrammes() * (n > 0 ? n : 0);
@@ -2374,6 +2374,12 @@ async function purgerLocalAncien() {
        if (!(nombre > 0) || nombre !== Math.floor(nombre)) { toast('Indiquez un nombre entier supérieur à 0', 'erreur'); return $('#sn').focus(); }
        const g = svGrammes();
        if (!(g > 0)) { toast('Indiquez la glace perdue (en g)', 'erreur'); return ($('#sgr') || $('#sn')).focus(); }
+       /* Faute de frappe (1600 au lieu de 160) : elle fausserait le jeté sans bruit. */
+       if (g * nombre > 1000) return confirmer('Plus de 1 kg de glace ?', nombre + ' × ' + g + ' g = ' + g * nombre +
+         ' g de glace perdue. Vérifiez le grammage avant d’enregistrer.', 'Enregistrer', () => svEnregistrer(nombre, g));
+       return svEnregistrer(nombre, g);
+     };
+     const svEnregistrer = async (nombre, g) => {
        const nomDessert = $('#sdn') ? $('#sdn').value.trim() : '';
        const produit = (sv.t
          ? sv.c.label + ' ' + sv.t.label.toLowerCase() + ' (' + sv.t.boules + ' boule' + (sv.t.boules > 1 ? 's' : '') + ')'
@@ -2472,7 +2478,8 @@ async function purgerLocalAncien() {
          /* La création d'une perte est journalisée ; son retrait ne l'était pas :
             une trace pouvait disparaître sans laisser de ligne (DON-06). */
          if (w) feed('warn', STATE.user.prenom + ' a retiré une perte : ' + w.produit + ' (' +
-           w.nombre + ' ×' + (w.litrage ? ', ' + n1(litresPerte(w)) + ' L' : '') + ', déclarée par ' +
+           w.nombre + ' ×' + (w.servi ? ', ' + num(w.servi.grammes) * num(w.nombre || 1) + ' g'
+             : w.litrage ? ', ' + n1(litresPerte(w)) + ' L' : '') + ', déclarée par ' +
            (w.par || '?') + (w.at ? ' à ' + heure(w.at) : '') + ')');
          await feedEcrit();
          rendre('pertes');
@@ -5966,7 +5973,8 @@ function modifierPeriode(per) {
            if (!inv) { totPertes.n++; totPertes.l += litresJetes(w); }
            else totPertes.inv += l;
            lignes.push([fmtD(j) + ' · ' + (w.produit || 'produit ?'),
-                        (num(w.nombre) || 1) + ' ×' + (l ? ' · ' + n1(l) + ' L' : ''), m.label, w.par || '—', inv ? 'n' : 'warn']);
+                        (num(w.nombre) || 1) + ' ×' + (w.servi ? ' · ' + num(w.servi.grammes) * (num(w.nombre) || 1) + ' g'
+                          : l ? ' · ' + n1(l) + ' L' : ''), m.label, w.par || '—', inv ? 'n' : 'warn']);
          });
        }
        else if (onglet === 'pointage') {
