@@ -1342,6 +1342,29 @@ const MOTIFS_PERTE = [
   { id: 'formation', label: 'Formation', icone: '🎓', mots: ['formation','apprenti','essai','test'] }
 ];
 
+/* Pertes d'une glace servie (pot, cornet, crêpe, dessert) : le cas le plus
+   courant au comptoir. Grammages de glace du classeur des écarts, les mêmes
+   que l'import de caisse (GRAMMAGES_NOMS, app.js) : une perte retire du stock
+   exactement ce qu'une vente du même produit aurait retiré.
+   « boules » : repère de l'équipe (taille 1 à 5), le grammage fait foi.
+   grammes:null → grammage saisi (dessert : entremets, coupe, brioche…). */
+const PERTES_SERVIES = [
+  { id:'pot', label:'Pot', icone:'🥤', tailles:[
+    { id:'enfant', label:'Enfant', boules:1, g:81 },  { id:'petit', label:'Petit', boules:2, g:133 },
+    { id:'classique', label:'Classique', boules:3, g:163 }, { id:'grand', label:'Grand', boules:4, g:221 },
+    { id:'geant', label:'Géant', boules:5, g:275 } ] },
+  { id:'cornet', label:'Cornet', icone:'🍦', tailles:[
+    { id:'enfant', label:'Enfant', boules:1, g:69 },  { id:'petit', label:'Petit', boules:2, g:114 },
+    { id:'classique', label:'Classique', boules:3, g:153 }, { id:'grand', label:'Grand', boules:4, g:224 } ] },
+  { id:'chococone', label:'Choco-cône', icone:'🍫', tailles:[
+    { id:'enfant', label:'Enfant', boules:1, g:67 },  { id:'petit', label:'Petit', boules:2, g:112 },
+    { id:'classique', label:'Classique', boules:3, g:149 }, { id:'grand', label:'Grand', boules:4, g:208 } ] },
+  { id:'crepe', label:'Crêpe / gaufre', icone:'🥞', tailles:[
+    { id:'trad', label:'Traditionnelle', boules:1, g:50 }, { id:'delicieuse', label:'Délicieuse', boules:2, g:100 },
+    { id:'parfaite', label:'Parfaite', boules:3, g:150 } ] },
+  { id:'dessert', label:'Dessert glacé', icone:'🍰', grammes:null, defautG:160 }
+];
+
 /* -----------------------------------------------------------------------------
    12. DICTÉE VOCALE
    -------------------------------------------------------------------------- */
@@ -1968,7 +1991,7 @@ const CONFIG = {
   JOURS_SEMAINE, NETTOYAGE, REASSORT, REASSORT_CATS, RUPTURE,
   PHASES, RELEVE, FICHES, PARFUMS, PARFUMS_ALIAS, FAMILLES_PRODUIT, ANOMALIES,
   FOURNISSEUR, TAILLES_BAC,
-  INVENTAIRE_SEC, PRIX_ACHAT, MOTIFS_PERTE, VOIX, SCANNER, PERIODES,
+  INVENTAIRE_SEC, PRIX_ACHAT, MOTIFS_PERTE, PERTES_SERVIES, VOIX, SCANNER, PERIODES,
   SEUILS, FRAUDE, METEO, TABS, MENU_PLUS, PAGES, UI
 };
 
