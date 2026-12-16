@@ -2271,6 +2271,23 @@ async function purgerLocalAncien() {
      const visibles = liste.filter(w => w && !w.supprime);
    
      $('#page').innerHTML =
+       /* Le cas le plus courant : une glace servie tombée, ratée, refusée. */
+       carte(entete('🍦', 'Glace servie', 'Pot, cornet, crêpe ou dessert : la glace perdue est comptée seule.') +
+         '<div class="chips" id="sc">' + PERTES_SERVIES.map((c, i) =>
+           '<button type="button" class="chip corail' + (i === 0 ? ' on' : '') + '" data-c="' + c.id + '">' +
+           c.icone + ' ' + esc(c.label) + '</button>').join('') + '</div>' +
+         '<div id="st" style="margin-top:14px"></div>' +
+         '<div class="grid g2" style="margin-top:14px">' +
+         '<div class="champ"><label class="f">Nombre</label><input type="number" id="sn" min="1" step="1" value="1"></div>' +
+         '<div class="champ"><label class="f">Glace perdue</label><div class="num" id="sg" style="padding-top:12px">—</div></div></div>' +
+         '<details style="margin-top:14px"><summary class="f">Parfums (facultatif)</summary>' +
+         '<div class="chips" id="sp" style="margin-top:10px">' + PARFUMS.map(p =>
+           '<button type="button" class="chip" data-p="' + esc(p) + '">' + esc(p) + '</button>').join('') + '</div></details>' +
+         '<div style="margin-top:14px"><label class="f">Motif</label><div class="chips" id="sm">' +
+         MOTIFS_PERTE.map(m => '<button type="button" class="chip corail' + (m.id === 'casse' ? ' on' : '') +
+           '" data-m="' + m.id + '">' + esc(m.label) + '</button>').join('') + '</div></div>' +
+         '<button class="btn menthe bloc" id="sa" style="margin-top:18px">Enregistrer la perte</button>', 'corail') +
+
        carte(entete('🎙️', 'Dicter la perte', SPEECH
            ? 'Appuyez, parlez normalement : « J’ai jeté 2 bacs de vanille ».'
            : 'La dictée n’est pas disponible sur ce navigateur. Utilisez la saisie ci-dessous.') +
@@ -2302,13 +2319,80 @@ async function purgerLocalAncien() {
            (w.motif === 'inventaire' ? { label:'Écart d’inventaire' } : MOTIFS_PERTE[0]);
          return carte('<div class="rang">' +
            '<div style="flex:1"><b>' + esc(w.produit) + '</b>' +
-           '<div class="mini">' + w.nombre + ' × · ' + (w.litrage ? n1(w.litrage) + ' L · ' : '') +
+           '<div class="mini">' + w.nombre + ' × · ' +
+           (w.servi ? num(w.servi.grammes) * num(w.nombre || 1) + ' g · ' : w.litrage ? n1(w.litrage) + ' L · ' : '') +
            esc(w.par) + ' · ' + heure(w.at) + '</div></div>' +
            pastille('bad', m.label) +
            '<button class="btn fantome sm" data-del="' + esc(w.id || ('@' + liste.indexOf(w))) + '">Retirer</button></div>');
        }).join('') + '</div>' : vide('🗑️', 'Aucune perte déclarée aujourd’hui.'));
    
      if ($('#ph')) $('#ph').onclick = () => { V.histo._t = 'pertes'; rendre('histo'); };
+
+     /* --- Glace servie : contenant, taille (boules), nombre, parfums. --- */
+     const sv = { c:PERTES_SERVIES[0], t:null, motif:'casse', parfums:[] };
+     const svGrammes = () => sv.c.tailles ? (sv.t ? sv.t.g : 0) : Math.max(0, num(($('#sgr') || {}).value));
+     const svMaj = () => {
+       const n = num($('#sn').value);
+       const g = svGrammes() * (n > 0 ? n : 0);
+       $('#sg').textContent = g > 0 ? g + ' g · ' + n1(g / 1000 / FOURNISSEUR.poidsMoyenLitre) + ' L' : '—';
+     };
+     const svTailles = () => {
+       sv.t = sv.c.tailles ? sv.c.tailles[Math.min(2, sv.c.tailles.length - 1)] : null;
+       $('#st').innerHTML = sv.c.tailles
+         ? '<label class="f">Taille</label><div class="chips" id="stc">' + sv.c.tailles.map(t =>
+             '<button type="button" class="chip corail' + (t === sv.t ? ' on' : '') + '" data-t="' + t.id + '">' +
+             t.boules + ' boule' + (t.boules > 1 ? 's' : '') + ' · ' + esc(t.label) + '</button>').join('') + '</div>'
+         : '<div class="grid g2"><div class="champ"><label class="f">Dessert</label>' +
+             '<input type="text" id="sdn" placeholder="Ex. Entremets, coupe, brioche"></div>' +
+             '<div class="champ"><label class="f">Glace dedans (g)</label>' +
+             '<input type="number" id="sgr" min="0" step="10" value="' + sv.c.defautG + '"></div></div>';
+       $$('#stc [data-t]').forEach(b => b.onclick = () => {
+         $$('#stc .chip').forEach(x => x.classList.remove('on'));
+         b.classList.add('on'); sv.t = sv.c.tailles.filter(t => t.id === b.dataset.t)[0]; svMaj();
+       });
+       if ($('#sgr')) $('#sgr').oninput = svMaj;
+       svMaj();
+     };
+     $$('#sc [data-c]').forEach(b => b.onclick = () => {
+       $$('#sc .chip').forEach(x => x.classList.remove('on'));
+       b.classList.add('on'); sv.c = PERTES_SERVIES.filter(c => c.id === b.dataset.c)[0]; svTailles();
+     });
+     $$('#sp [data-p]').forEach(b => b.onclick = () => {
+       const p = b.dataset.p, i = sv.parfums.indexOf(p);
+       if (i >= 0) sv.parfums.splice(i, 1); else sv.parfums.push(p);
+       b.classList.toggle('on', i < 0);
+     });
+     $$('#sm [data-m]').forEach(b => b.onclick = () => {
+       $$('#sm .chip').forEach(x => x.classList.remove('on'));
+       b.classList.add('on'); sv.motif = b.dataset.m;
+     });
+     $('#sn').oninput = svMaj;
+     svTailles();
+
+     $('#sa').onclick = async () => {
+       const nombre = num($('#sn').value);
+       if (!(nombre > 0) || nombre !== Math.floor(nombre)) { toast('Indiquez un nombre entier supérieur à 0', 'erreur'); return $('#sn').focus(); }
+       const g = svGrammes();
+       if (!(g > 0)) { toast('Indiquez la glace perdue (en g)', 'erreur'); return ($('#sgr') || $('#sn')).focus(); }
+       const nomDessert = $('#sdn') ? $('#sdn').value.trim() : '';
+       const produit = (sv.t
+         ? sv.c.label + ' ' + sv.t.label.toLowerCase() + ' (' + sv.t.boules + ' boule' + (sv.t.boules > 1 ? 's' : '') + ')'
+         : (nomDessert || sv.c.label) + ' (' + g + ' g de glace)') +
+         (sv.parfums.length ? ' · ' + sv.parfums.join(', ') : '');
+       /* Litrage PAR UNITÉ, comme la saisie manuelle (parUnite) : les grammes
+          sont ramenés en litres au poids moyen du litre, celui qui convertit
+          ensuite le jeté en kg dans l'écart (cumulerPertesMois). */
+       const litrage = +(g / 1000 / FOURNISSEUR.poidsMoyenLitre).toFixed(4);
+       liste.push({ id:uid(), produit:produit, nombre:nombre, litrage:litrage, parUnite:true,
+                    servi:{ contenant:sv.c.id, taille:sv.t ? sv.t.id : null, boules:sv.t ? sv.t.boules : null,
+                            grammes:g, parfums:sv.parfums.slice() },
+                    motif:sv.motif, par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() });
+       await DB.set('pertes:' + j, liste);
+       await cumulerPertesMois(j);
+       await feed('warn', STATE.user.prenom + ' a jeté ' + nombre + ' × ' + produit);
+       toast('Perte enregistrée');
+       rendre('pertes');
+     };
 
      let motif = MOTIFS_PERTE[0].id;
      $$('#pm [data-m]').forEach(b => b.onclick = () => {
