@@ -2380,6 +2380,12 @@ async function purgerLocalAncien() {
        return svEnregistrer(nombre, g);
      };
      const svEnregistrer = async (nombre, g) => {
+       /* Double appui sur Enregistrer : la perte était enregistrée deux fois. */
+       if (svEnregistrer.enCours) return;
+       svEnregistrer.enCours = true;
+       $('#sa').disabled = true;
+       let rec = null, ecrit = false;
+       try {
        const nomDessert = $('#sdn') ? $('#sdn').value.trim() : '';
        const produit = (sv.t
          ? sv.c.label + ' ' + sv.t.label.toLowerCase() + ' (' + sv.t.boules + ' boule' + (sv.t.boules > 1 ? 's' : '') + ')'
@@ -2389,15 +2395,29 @@ async function purgerLocalAncien() {
           sont ramenés en litres au poids moyen du litre, celui qui convertit
           ensuite le jeté en kg dans l'écart (cumulerPertesMois). */
        const litrage = +(g / 1000 / FOURNISSEUR.poidsMoyenLitre).toFixed(4);
-       liste.push({ id:uid(), produit:produit, nombre:nombre, litrage:litrage, parUnite:true,
+       rec = { id:uid(), produit:produit, nombre:nombre, litrage:litrage, parUnite:true,
                     servi:{ contenant:sv.c.id, taille:sv.t ? sv.t.id : null, boules:sv.t ? sv.t.boules : null,
                             grammes:g, parfums:sv.parfums.slice() },
-                    motif:sv.motif, par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() });
+                    motif:sv.motif, par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() };
+       liste.push(rec);
        await DB.set('pertes:' + j, liste);
+       ecrit = true;
        await cumulerPertesMois(j);
-       await feed('warn', STATE.user.prenom + ' a jeté ' + nombre + ' × ' + produit);
+       await feed('warn', STATE.user.prenom + ' a jeté ' + nombre + ' × ' + produit +
+         (sv.t ? ' (' + g * nombre + ' g)' : ''));
        toast('Perte enregistrée');
        rendre('pertes');
+       } catch (e) {
+         /* Écriture ratée : on retire la ligne, sinon un nouvel essai l'ajouterait
+            une seconde fois. Écrite mais suite ratée (journal) : elle est au registre. */
+         if (!ecrit) {
+           if (rec && liste.indexOf(rec) >= 0) liste.splice(liste.indexOf(rec), 1);
+           toast('Perte non enregistrée, réessayez', 'erreur');
+         } else { toast('Perte enregistrée'); rendre('pertes'); }
+       } finally {
+         svEnregistrer.enCours = false;
+         if ($('#sa')) $('#sa').disabled = false;
+       }
      };
 
      let motif = MOTIFS_PERTE[0].id;
