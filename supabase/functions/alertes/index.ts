@@ -81,23 +81,23 @@ function egal(a: string, b: string) {
 const court = (s: unknown, n: number) => String(s ?? '').slice(0, n);
 
 /* Réserve la clé de l'alerte. Faux si elle est déjà partie. */
-async function reserver(site: string, cle: string): Promise<boolean> {
-  const r = await rest('alertes_envoyees', {
+async function reserver(site: string, cle: string, table = 'alertes_envoyees'): Promise<boolean> {
+  const r = await rest(table, {
     method: 'POST',
     headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
     body: JSON.stringify({ site, id: cle }),
   });
-  if (!r.ok) throw new Error('alertes_envoyees ' + r.status + ' ' + await r.text());
+  if (!r.ok) throw new Error(table + ' ' + r.status + ' ' + await r.text());
   const l = await r.json();
   return Array.isArray(l) && l.length > 0;
 }
 
 type Alerte = { type: string; titre: string; texte: string; vue?: string; auteur?: string; abonnement?: string };
 
-/* Un téléphone inscrit avant l'arrivée du type « caisse » avait l'écart de
-   fond de caisse dans « incident » : il continue de le recevoir. */
-const veut = (types: unknown, type: string) => !Array.isArray(types) || types.indexOf(type) >= 0 ||
-  (type === 'caisse' && types.indexOf('incident') >= 0);
+/* Un téléphone inscrit avant l'arrivée du type « caisse » (sans v:2) avait
+   l'écart de fond de caisse dans « incident » : il continue de le recevoir. */
+const veut = (d: any, type: string) => !Array.isArray(d.types) || d.types.indexOf(type) >= 0 ||
+  (type === 'caisse' && !d.v && d.types.indexOf('incident') >= 0);
 
 async function diffuser(site: string, cle: string, a: Alerte) {
   if (!PUSH_OK) return { envoyes: 0, cibles: 0, temporaires: 0 };
@@ -109,7 +109,7 @@ async function diffuser(site: string, cle: string, a: Alerte) {
     if (!d.endpoint || !d.keys) return false;
     /* L'essai ne vise que le téléphone de la personne qui le demande. */
     if (a.type === 'essai') return x.id === a.abonnement && d.prenom === a.auteur;
-    if (!veut(d.types, a.type)) return false;
+    if (!veut(d, a.type)) return false;
     /* On ne se prévient pas soi-même de ce qu'on vient de faire. */
     return !a.auteur || d.prenom !== a.auteur;
   });
@@ -145,21 +145,32 @@ async function ecrireLigne(table: string, site: string, id: string, data: unknow
   if (!r.ok) throw new Error(table + ' ' + r.status);
 }
 
-/* Compteurs du jour (SMS partis, codes faux), chacun sur sa ligne. */
-async function lireCompte(site: string, id: string) {
-  const c = (await lireDonnee('alertes_sms', site, id)) || {};
-  return c.jour === maintenant().jour ? +c.n || 0 : 0;
+/* Places du jour (SMS, codes faux) : une ligne par place, prise par une
+   insertion qui échoue si elle existe déjà. Deux requêtes simultanées ne
+   peuvent donc pas prendre la même place : le plafond tient même sous rafale.
+   Rend le nom de la place prise, ou null si tout est pris. */
+async function prendrePlace(site: string, sorte: string, plafond: number) {
+  const jour = maintenant().jour;
+  for (let k = 1; k <= plafond; k++) {
+    const id = sorte + ':' + jour + ':' + k;
+    if (await reserver(site, id, 'alertes_sms')) return id;
+  }
+  return null;
 }
-async function compter(site: string, id: string) {
-  await ecrireLigne('alertes_sms', site, id, { jour: maintenant().jour, n: (await lireCompte(site, id)) + 1 });
+const rendrePlace = (site: string, id: string) =>
+  rest('alertes_sms?site=eq.' + enc(site) + '&id=eq.' + enc(id), { method: 'DELETE' }).catch(() => {});
+async function placesPrises(site: string, sorte: string) {
+  const r = await rest('alertes_sms?site=eq.' + enc(site) + '&id=like.' + enc(sorte + ':' + maintenant().jour + ':*') + '&select=id');
+  return r.ok ? ((await r.json()) as unknown[]).length : 0;
 }
 
-/* Seuls les SMS partis comptent dans le plafond : une panne d'OVH ne le
-   consomme pas. Atteint, l'alerte reste marquée partie (pas de relance). */
+/* Une panne passagère du fournisseur rend la place : elle ne consomme pas
+   le plafond. Plafond atteint : l'alerte reste marquée partie (pas de relance). */
 async function smsVers(site: string, numero: string, message: string) {
-  if ((await lireCompte(site, 'compteur')) >= PLAFOND_SMS) return { envoyes: 0, cibles: 1, temporaires: 0, plafond: true };
+  const place = await prendrePlace(site, 'sms', PLAFOND_SMS);
+  if (!place) return { envoyes: 0, cibles: 1, temporaires: 0, plafond: true };
   const r = await envoyerSms(numero, message);
-  if (r.ok) await compter(site, 'compteur').catch(() => {});
+  if (!r.ok && r.temporaire) await rendrePlace(site, place);
   return { envoyes: r.ok ? 1 : 0, cibles: 1, temporaires: !r.ok && r.temporaire ? 1 : 0 };
 }
 
@@ -167,14 +178,17 @@ async function diffuserSms(site: string, _cle: string, a: Alerte) {
   const rien = { envoyes: 0, cibles: 0, temporaires: 0 };
   if (!fournisseur() || a.type === 'essai') return rien;
   const c = await lireDonnee('alertes_sms', site, 'reglage');
+  /* Pas d'exclusion de l'auteur ici : le numéro peut être celui d'une autre
+     personne que le manager qui l'a réglé. */
   if (!c || !c.actif || !c.numero || !Array.isArray(c.types) || c.types.indexOf(a.type) < 0) return rien;
-  /* Comme pour les notifications : pas de SMS pour ce qu'on vient de faire soi-même. */
-  if (a.auteur && c.prenom === a.auteur) return rien;
   return smsVers(site, c.numero, texteSms(a.titre, a.texte));
 }
 
-/* Le code est vérifié ici, contre la fiche de l'équipe en base : un appareil
-   de la boutique ne peut pas changer le numéro sans le code d'un manager. */
+/* Le code est vérifié ici, contre la fiche de l'équipe en base. Limite : les
+   fiches (sel et code haché) sont copiées sur chaque appareil, donc un
+   appareil de la boutique peut retrouver un code hors ligne. Les vrais
+   garde-fous sont le plafond de SMS, le numéro masqué et le nom affiché de
+   la dernière personne qui a fait le réglage. */
 async function sha256Hex(s: string) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -200,12 +214,12 @@ async function actionSms(site: string, b: any) {
   /* Dix codes faux par jour, puis plus rien, même le bon : deviner un code à
      4 chiffres devient impossible. Vérifié avant le code, pour ne rien
      révéler une fois bloqué. */
-  if ((await lireCompte(site, 'echecs')) >= ESSAIS_CODE) {
+  if ((await placesPrises(site, 'code')) >= ESSAIS_CODE) {
     return reponse(429, { erreur: 'Trop de codes faux aujourd’hui' });
   }
   const e = await managerVerifie(site, b.employe, b.pin);
   if (!e) {
-    await compter(site, 'echecs');
+    await prendrePlace(site, 'code', ESSAIS_CODE);
     return reponse(403, { erreur: 'Code manager incorrect' });
   }
   const avant = (await lireDonnee('alertes_sms', site, 'reglage')) || {};
@@ -222,6 +236,7 @@ async function actionSms(site: string, b: any) {
     numero = n;
   }
   const types = Array.isArray(b.types) ? b.types.filter((t: unknown) => TYPES_APPAREIL.concat('frigos').indexOf(String(t)) >= 0 && t !== 'essai') : [];
+  if (b.actif && !numero) return reponse(400, { erreur: 'Numéro de mobile requis' });
   const c = { numero, types, actif: !!b.actif && !!numero, prenom: court(e.prenom, 40), employe: e.id, at: new Date().toISOString() };
   await ecrireLigne('alertes_sms', site, 'reglage', c);
   return reponse(200, vueSms(c));

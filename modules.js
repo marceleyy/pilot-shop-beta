@@ -1652,7 +1652,9 @@ V.caisse = async function () {
         const au = (x, seuil) => x !== null && x !== undefined && Math.abs(x) > seuil;
         if (mo === 's' && (au(r.ecart, SEUILS.caisseJourEur) || au(r.ecartCB, SEUILS.caisseJourEur) ||
                            au(r.ecartEsp, SEUILS.caisseJourEur))) {
-          signalerManager('caisse', 'cloture:' + j, 'Écart de caisse à la fermeture : ' + eur(r.ecart),
+          /* Le plus gros des deux écarts : +15 € carte et −15 € espèces font 0 au total. */
+          const pire = r.ecartEsp !== null && Math.abs(r.ecartEsp) > Math.abs(r.ecartCB) ? r.ecartEsp : r.ecartCB;
+          signalerManager('caisse', 'cloture:' + j, 'Écart de caisse à la fermeture : ' + eur(Math.abs(pire) > Math.abs(r.ecart) ? pire : r.ecart),
             'Carte ' + eur(r.ecartCB) + (r.ecartEsp !== null ? ', espèces ' + eur(r.ecartEsp) : '') +
             ' · validé par ' + STATE.user.prenom, 'caisse');
         }

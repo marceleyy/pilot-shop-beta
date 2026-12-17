@@ -48,12 +48,15 @@ const SANS_ACCENT = { ê: 'e', ë: 'e', â: 'a', î: 'i', ï: 'i', ô: 'o', û: 
   Ê: 'E', Ë: 'E', Â: 'A', Î: 'I', Ï: 'I', Ô: 'O', Û: 'U' };
 
 export function texteSms(titre, texte) {
-  const brut = 'Pilot-Shop : ' + titre + (texte ? '. ' + texte : '');
+  /* Sans lien : un appareil de la boutique choisit le texte de l'alerte. */
+  const brut = ('Pilot-Shop : ' + titre + (texte ? '. ' + texte : '')).replace(/(https?:\/\/|www\.)\S*/gi, '');
   return brut.replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[–—−]/g, '-').replace(/[\u00A0\u202F]/g, ' ')
     .replace(/…/g, '...').replace(/·/g, '-')
     /* Hors alphabet GSM : « ê » ou « ç » feraient passer le SMS en Unicode. */
     .normalize('NFC').replace(/[êëâîïôûÊËÂÎÏÔÛç]/g, (c) => SANS_ACCENT[c])
-    .replace(/[^\x20-\x7E\n€éèàùìòÉÇÄÖÜäöüñÑ]/g, '').slice(0, 300);
+    /* Restent les caractères GSM simples : un SMS = 160 caractères, une
+       seule partie facturée (« € » compte double, d'où 150). */
+    .replace(/[`\[\]{}\\^~|]/g, '').replace(/[^\x20-\x7E\n€éèàùìòÉÇÄÖÜäöüñÑ]/g, '').slice(0, 150);
 }
 
 async function sha1Hex(s) {

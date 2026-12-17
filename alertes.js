@@ -78,10 +78,10 @@ async function alEnregistrer(sub, types) {
     method: 'POST',
     headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ id:id, site:APP.site, data:{
-      endpoint:j.endpoint, keys:j.keys, types:types,
+      endpoint:j.endpoint, keys:j.keys, types:types, v:2,
       prenom:STATE.user.prenom, employe:STATE.user.id, at:nowISO() } })
   });
-  alEcrire(ALERTES.moi, { id:id, types:types, prenom:STATE.user.prenom });
+  alEcrire(ALERTES.moi, { id:id, types:types, prenom:STATE.user.prenom, v:2 });
   return id;
 }
 
@@ -204,7 +204,10 @@ V.alertes = async function () {
     } catch (e) {}
   }
   if (STATE.view !== 'alertes') return;
-  const types = moi && Array.isArray(moi.types) ? moi.types : ALERTES.types.map(t => t[0]);
+  const types = moi && Array.isArray(moi.types) ? moi.types.slice() : ALERTES.types.map(t => t[0]);
+  /* Inscription d'avant le type « Caisse » : le serveur la lui envoie avec
+     « Incident », l'écran le montre coché. */
+  if (moi && !moi.v && types.indexOf('incident') >= 0 && types.indexOf('caisse') < 0) types.push('caisse');
 
   $('#page').innerHTML =
     (!p.ok
@@ -311,7 +314,8 @@ async function alSmsEcran() {
     box.innerHTML = titre + '<p class="mini">L’envoi de SMS n’est pas encore branché sur le serveur.</p>';
     return;
   }
-  const types = c.types && c.types.length ? c.types : ['caisse'];
+  /* « Caisse » proposée par défaut seulement avant le premier réglage. */
+  const types = c.par ? (c.types || []) : ['caisse'];
   box.innerHTML = titre +
     carte('<p style="margin:0 0 10px"><b>' + (c.actif ? 'SMS actifs vers ' + esc(c.numero) : 'SMS désactivés') + '</b>' +
         (c.par ? '<span class="mini" style="display:block">Réglé par ' + esc(c.par) + '</span>' : '') + '</p>' +
