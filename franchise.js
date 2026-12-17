@@ -77,15 +77,17 @@ async function calculerIndicateurs() {
     let crit = 0, relevesManquants = 0;
     ENCEINTES.forEach(en => ['m', 's'].forEach(mo => { if (etatTemp(en, t[mo + '_' + en.id]) === 'crit') crit++; }));
     /* En retard : un jour d'ouverture passé, relevé non validé ou tâche non faite. */
-    const aSuivre = d < auj && d >= depart;
-    if (aSuivre && ouverts.indexOf(jourSemaineIso(d)) >= 0) {
+    /* Jour hors semaine d'ouverture ou dans une fermeture : rien n'est dû. */
+    const aSuivre = d < auj && d >= depart &&
+      (typeof jourOuvert === 'function' ? jourOuvert(d) : ouverts.indexOf(jourSemaineIso(d)) >= 0);
+    if (aSuivre) {
       const v = t.valide || {};
       /* Validé ET mesuré, comme pour l'état de la journée. */
       relevesManquants = (v.m && releveMesure(t, 'm') ? 0 : 1) + (v.s && releveMesure(t, 's') ? 0 : 1);
     }
     const litres = (Array.isArray(pertes) ? pertes : []).reduce((s, w) => s + litresJetes(w), 0);
     return { crit:crit, relevesManquants:relevesManquants,
-             tachesManquantes:net && net.total ? Math.max(0, net.total - net.faits) : 0, litres:litres };
+             tachesManquantes:aSuivre && net && net.total ? Math.max(0, net.total - net.faits) : 0, litres:litres };
   })());
 
   const somme = k => parJour.reduce((s, x) => s + x[k], 0);
@@ -124,7 +126,23 @@ async function calculerIndicateurs() {
    sur une copie locale incomplète passerait pour la vérité. La limite d'une
    fois par heure se lit sur la copie locale du résumé : elle tient d'un
    rechargement à l'autre sur un même appareil. */
-async function publierIndicateurs(force) {
+/* Une seule publication à la fois : chaque passage sur la tour de contrôle
+   en programme une, et deux calculs en même temps partageaient _lectureRatee
+   (l'un effaçait l'échec de l'autre, qui publiait alors un résumé faux). */
+let _publiEnCours = null;
+function publierIndicateurs(force) {
+  /* Forcée pendant une publication non forcée (qui a pu s'arrêter à la limite
+     horaire) : on attend la fin, puis on relance si rien n'a été rendu. */
+  if (_publiEnCours && force) return _publiEnCours.then(r => r || publierIndicateurs(true));
+  return _publiEnCours ||
+    (_publiEnCours = publierIndicateurs0(force).finally(() => { _publiEnCours = null; }));
+}
+/* Calcul seul, après toute publication en cours : il remet _lectureRatee à
+   zéro et effacerait l'échec que cette publication doit voir. */
+function calculerApresPublication() {
+  return (_publiEnCours || Promise.resolve()).then(() => calculerIndicateurs());
+}
+async function publierIndicateurs0(force) {
   if (!STATE.user || !STATE.enLigne || !DB.configure) return null;
   if (!force) {
     try {
@@ -137,7 +155,9 @@ async function publierIndicateurs(force) {
     const r = await calculerIndicateurs();
     /* Une lecture a pu échouer pendant le calcul (délai, erreur serveur) :
        elle est alors revenue du cache ou vide, et le résumé serait faux. */
-    if (!STATE.enLigne || _lectureRatee || STATE.dernierEchec !== avant) return r;
+    /* Un appel réussi remet dernierEchec à null : seul un échec NOUVEAU compte. */
+    const echecNeuf = STATE.dernierEchec && STATE.dernierEchec !== avant;
+    if (!STATE.enLigne || _lectureRatee || echecNeuf) return r;
     await DB.set(FRANCHISE.cle, r);
     return r;
   } catch (e) { return null; }
@@ -221,8 +241,8 @@ V.boutiques = async function () {
   /* Les deux en même temps : la boutique d'ici se calcule pendant que la
      base rend les résumés des autres. */
   const [ici, autres] = await Promise.all([
-    STATE.enLigne && DB.configure ? publierIndicateurs(true).then(r => r || calculerIndicateurs())
-                                  : calculerIndicateurs(),
+    STATE.enLigne && DB.configure ? publierIndicateurs(true).then(r => r || calculerApresPublication())
+                                  : calculerApresPublication(),
     STATE.enLigne && DB.configure ? resumesFranchise().catch(e => ({ erreur:e })) : Promise.resolve({ erreur:'horsligne' })
   ]);
   if (STATE.view !== 'boutiques') return;
