@@ -1,0 +1,197 @@
+/* =============================================================================
+   PILOT-SHOP — amorino.css
+   Thème clair de la charte Amorino (Brand Book et guidelines réseaux, nov. 2026)
+   pour TOUTE l'application. Remplace fume.css : chargée après premium.css, elle
+   redéfinit les jetons de couleur et pose la signature de la marque, les bandes
+   verticales blanches sur pistacchio (auvent de la boutique), en haut des
+   écrans. Aucun changement de structure, aucune donnée touchée.
+
+   Charte : marron foncé 1545C #5B3718 · marron moyen 7504C #9B815D ·
+   marron 465C #BA965D · pistacchio 5845C #A7A37C · beige 9224C #F2E9DB.
+   ========================================================================== */
+
+:root:root{
+  color-scheme:light;
+  /* Toile : le beige 9224C, des cartes papier un ton plus clair */
+  --creme:#F2E9DB; --creme-2:#EBEAE1; --creme-3:#E6D3B3;
+  --porcelaine:#FBF7F0;
+  --filet:#E6D9C2; --filet-fort:#D6C3A0; --contour:#8C7A5E;
+  /* Encres : marron foncé 1545C, assombri pour le corps de texte */
+  --chocolat:#2A170A; --chocolat-2:#3A2311; --cacao:#5B3718; --noisette:#6E5638;
+  /* Statuts : pistacchio pour « fait », marrons pour « à surveiller ».
+     Le rouge (framboise) reste : une alerte HACCP doit sauter aux yeux. */
+  --pistache:#666340; --pistache-d:#545133; --pistache-l:#E2E1C8; --pistache-c:#BDB994;
+  --caramel:#8C6B3E;  --caramel-d:#6E5230;  --caramel-l:#F3E6CF;  --caramel-c:#DCC49A;
+  --myrtille:#5B3718; --myrtille-l:#EFEBE4; --myrtille-c:#D8CFC0;
+  --or:#BA965D; --or-d:#7A5A2A; --or-l:#EBDCC0;
+  --menthe:#A7A37C;
+  --halo:0 0 0 4px rgba(167,163,124,.45);
+  --ombre:0 1px 0 rgba(91,55,24,.05),0 10px 24px -18px rgba(91,55,24,.45);
+  --ombre-lev:0 2px 6px rgba(91,55,24,.10),0 26px 50px -22px rgba(91,55,24,.50);
+  /* La signature : un pan blanc, un pan pistacchio */
+  --am-pistacchio:#A7A37C; --am-blanc:#FBF7F0;
+  --am-bandes:repeating-linear-gradient(90deg,var(--am-blanc) 0 26px,var(--am-pistacchio) 26px 52px);
+}
+
+html,body,body:not(#x){background:var(--creme);color:var(--chocolat)}
+body::before{display:none!important}
+
+/* --- Bandes : haut de la barre, haut de la connexion -------------------------
+   Barre du haut : un liseré de 6 px, assez pour reconnaître la marque sans
+   voler de place au titre. Connexion : l'auvent entier, comme le Brand Book. */
+#topbar{background:rgba(242,233,219,.94);border-bottom:1px solid var(--filet)}
+/* Bandes plus hautes (6 → 28 px visibles, demande du 11/12/2026), comme
+   l'auvent du Brand Book ; le titre descend d'autant pour ne pas être masqué. */
+:root{--am-bande-h:28px}
+#topbar::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(var(--safe-t) + var(--am-bande-h));background:var(--am-bandes);pointer-events:none}
+#topbar{padding-top:calc(var(--safe-t) + var(--am-bande-h) + 10px)}
+#offline.on ~ #app #topbar{padding-top:calc(var(--am-bande-h) + 10px)}
+#offline.on ~ #app #topbar::before{height:var(--am-bande-h)}
+
+/* Registre imprimé : même auvent en tête de la première page, puis le filet
+   pistacchio. Couleurs forcées à l'impression (sinon le navigateur les ôte). */
+#printview .pv-h::before{content:"";display:block;height:46px;margin-bottom:14px;
+  background:linear-gradient(#A7A37C,#A7A37C) 0 38px/100% 8px no-repeat,
+             repeating-linear-gradient(90deg,#fff 0 26px,#A7A37C 26px 52px) 0 0/100% 38px no-repeat;
+  border:.5pt solid #A7A37C;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#login::before{
+  background:
+    linear-gradient(var(--am-pistacchio),var(--am-pistacchio)) 0 calc(var(--safe-t) + 40px)/100% 8px no-repeat,
+    var(--am-bandes) 0 0/100% calc(var(--safe-t) + 40px) no-repeat;
+}
+#login{background:var(--creme)}
+/* Filet sous la marque : pistacchio au lieu de l'or */
+#login .lg h1::after,#rattach .lg h1::after,#amorcage .lg h1::after{
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 10'%3E%3Cpath d='M0 5h34M50 5h34' stroke='%23A7A37C' stroke-width='1.2'/%3E%3Cpath d='M42 1l4 4-4 4-4-4z' fill='%239B815D'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+#login .lg::before,#rattach .lg::before,#amorcage .lg::before{
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg fill='%23F2E9DB'%3E%3Ccircle cx='20' cy='12.5' r='7.5'/%3E%3Ccircle cx='12.8' cy='17.2' r='5.6'/%3E%3Ccircle cx='27.2' cy='17.2' r='5.6'/%3E%3Crect x='8.6' y='16.6' width='22.8' height='5.6' rx='2.8'/%3E%3C/g%3E%3Cpath d='M10.2 22.6h19.6L20 38.4z' fill='%23BA965D'/%3E%3Cpath d='M15.2 26.6h9.6M17.4 30.6h5.2' stroke='%235B3718' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") center 52%/36px 36px no-repeat,
+    linear-gradient(155deg,#6B4524,#5B3718 70%);
+}
+
+/* --- Barre d'onglets : papier, repère pistacchio ---------------------------- */
+#tabbar{background:var(--porcelaine);border-top:1px solid var(--filet)}
+#tabbar button.on svg.ic{background:var(--pistache-l)}
+#tabbar button.on::before{background:var(--am-pistacchio);height:4px}
+
+/* --- Titres : marron foncé de la marque ------------------------------------ */
+#topbar h1,.card h2,.sheet h2,#sheet h2{color:#5B3718}
+
+/* --- Boutons ----------------------------------------------------------------
+   Action principale en pistacchio plein, encre presque noire (6,8:1). */
+.btn.menthe,.btn.amorino{background:var(--am-pistacchio);color:#2A170A;border-color:transparent}
+.btn.menthe:active,.btn.amorino:active{background:#959169}
+.btn.clair{background:var(--porcelaine);border-color:var(--filet-fort);color:var(--chocolat)}
+
+/* --- Cartes de statut : teintes de la charte ------------------------------- */
+.card{background:var(--porcelaine);border-color:var(--filet)}
+.card.menthe,.tache.on{background:var(--pistache-l);border-color:var(--pistache-c)}
+.card.ambre{background:var(--caramel-l);border-color:var(--caramel-c)}
+.card.ciel{background:var(--myrtille-l);border-color:var(--myrtille-c)}
+.card.nuit{background:#5B3718;color:#F2E9DB}
+
+/* --- Avatars : filet marron discret (pas de voile, les pastels restent) ---- */
+.am{--voile-avatar:0 0 0 1.5px rgba(91,55,24,.38)}
+
+/* --- Écran Équipe ------------------------------------------------------------ */
+.equipe-am .card.menthe{background:var(--pistache-l);border-color:var(--pistache-c)}
+.equipe-am .num{color:#5B3718}
+.equipe-am .btn.clair{border-color:var(--filet-fort)}
+
+/* --- Saisie : halo pistacchio ---------------------------------------------- */
+:focus-visible{outline-color:#6B6845}
+
+/* --- Tableau de bord (tableau.js) -------------------------------------------
+   Le fond flou rose et les dégradés bordeaux, bleu, vert vif et orange
+   sortaient de la charte. Chaque zone garde une teinte à elle, prise dans la
+   palette Amorino. Seul « urgent » (tdb-g1) reste rouge : c'est une alerte. */
+#tdb.tdb-verre::before{
+  background:radial-gradient(28% 40% at 12% 18%,#FFFFFF,transparent 70%),radial-gradient(30% 50% at 88% 28%,#D6D3BE,transparent 70%),
+  radial-gradient(40% 35% at 70% 92%,#E6D3B3,transparent 70%),radial-gradient(22% 60% at 4% 80%,#EBEAE1,transparent 70%),
+  linear-gradient(160deg,#EFE4D2,var(--creme))}
+.tdb-fenetre{box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 30px 60px -30px rgba(91,55,24,.35)}
+/* Pertes du mois : marron foncé, lueur pistacchio */
+.tdb-hero{background:radial-gradient(120% 120% at 85% 15%,#7D7A58 0%,transparent 55%),linear-gradient(135deg,#2A170A 35%,#5B3718)}
+/* Zones : pistacchio, marron foncé, marron 465C, marron moyen */
+.tdb-g4{background:linear-gradient(135deg,#4A4729,#6F6B48)}
+.tdb-g5{background:linear-gradient(135deg,#3A2311,#6B4524)}
+.tdb-g6{background:linear-gradient(135deg,#5E4520,#87683A)}
+/* « À surveiller » : ambre, distinct du rouge urgent et des zones */
+.tdb-g2{background:linear-gradient(135deg,#6A4A0E,#8F6414)}
+.tdb-g7{background:linear-gradient(135deg,#4E3E28,#7E6848)}
+.tdb-g1{background:linear-gradient(135deg,#6E1C24,#9E3038)}
+/* Repères : pistacchio au lieu de l'or, aujourd'hui en marron foncé */
+.tdb-titre .ic{color:#6B6845}
+.tdb-barre i{background:#A7A37C}
+.tdb-jour.auj{background:#5B3718}
+.tdb-jour.auj span,.tdb-jour.auj b{color:#F2E9DB}
+.tdb-jour.ev::after{background:#9B815D}
+.tdb-jour.auj.ev::after{background:#E6D3B3}
+.tdb-date{background:#5B3718}
+
+/* Haut de la tour rangé dans le tableau (tdbRanger) : météo, personne en
+   service et valeur du stock sur une rangée, puis commandes et alertes. */
+#tdb-jour{margin:14px 0 16px}
+#tdb #ctl-meteo{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+#tdb #ctl-meteo > *,#tdb #ctl-meteo .card{margin:0;height:100%}
+#tdb #ctl-alertes .entete{margin-top:14px}
+#tdb #ctl-alertes .entete h3{font-size:14px;font-weight:700}
+
+/* Articles à commander et alertes en tuiles carrées (#tdb-tuiles, tdbRanger),
+   sur la même grille que les compteurs. Seule la liste des articles est coupée :
+   « Voir » l'ouvre en entier ; le texte des alertes reste complet. */
+#tdb-tuiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+#tdb-tuiles > #sous-seuil,#tdb-tuiles > #ctl-alertes,#tdb-tuiles #ctl-alertes > .stack,#tdb-tuiles #ctl-alertes > .card{display:contents}
+#tdb-tuiles #ctl-alertes > .entete{display:none}
+#tdb-tuiles .alerte{flex-direction:column;align-items:flex-start;gap:10px;margin:0;min-height:190px;
+  padding:14px;border-radius:20px;border-width:1px;box-shadow:0 1px 0 rgba(91,55,24,.06)}
+#tdb-tuiles .alerte > div{flex:1;min-width:0;width:100%}
+#tdb-tuiles .alerte b{font-size:15px}
+#tdb-tuiles #sous-seuil .alerte b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#tdb-tuiles .alerte p{margin-top:6px;font-size:13px}
+#tdb-tuiles #sous-seuil .alerte p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#tdb-tuiles .alerte .go{margin:0;align-self:stretch}
+#tdb-tuiles .alerte .go .btn,#tdb-tuiles .alerte > .btn{width:100%;margin:0;align-self:stretch}
+
+/* Carte Consommation (stock.js) : barres et état de chargement des flèches ‹ ›. */
+#conso-stock .tdb-nav:disabled{opacity:.35;cursor:default}
+#conso-stock.charge{opacity:.55;transition:opacity .2s}
+.conso-barres{display:flex;align-items:stretch;gap:6px;height:140px;margin-top:14px}
+.conso-barres .cb{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.conso-barres .cb-v,.conso-barres .cb-l{min-height:13px;font-size:11px;white-space:nowrap;color:var(--noisette)}
+.conso-barres .cb-z{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.conso-barres .cb-b{width:100%;max-width:36px;border-radius:6px 6px 2px 2px;background:var(--pistache)}
+.conso-barres .cb-b.encours{background:repeating-linear-gradient(135deg,var(--pistache-l) 0 5px,#fff 5px 9px);border:1.5px solid var(--pistache)}
+/* --- L'impression reste sur fond blanc ------------------------------------- */
+@media print{
+  html,body{background:#fff!important;color:#000}
+  #topbar,#login::before{background:#fff!important}
+  #topbar::before{display:none}
+}
+
+/* --- Valeur du stock (tableau de bord, Inventaire) ---------------------------
+   Total, barre de répartition, puis une tuile par zone : chambre froide en
+   pistacchio, sec en marron 465C. Montants alignés (chiffres tabulaires). */
+.vstock .vs-total{display:flex;flex-direction:column;margin-top:6px}
+.vstock .vs-total b{font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.15;color:var(--cacao);font-variant-numeric:tabular-nums}
+.vstock .vs-nom{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--noisette)}
+.vstock .vs-barre{display:flex;height:8px;border-radius:99px;overflow:hidden;margin:10px 0 12px;background:var(--creme-2)}
+.vstock .vs-barre i{display:block;height:100%}
+.vstock .vs-f{background:var(--am-pistacchio)}
+.vstock .vs-s{flex:1;background:var(--or)}
+.vstock .vs-zones{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.vstock .vs-zone{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;border:1px solid var(--filet);border-left:5px solid var(--am-pistacchio);background:var(--porcelaine)}
+.vstock .vs-zone.vs-sec{border-left-color:var(--or)}
+.vstock .vs-v{font-size:19px;font-weight:700;color:var(--chocolat);font-variant-numeric:tabular-nums}
+.vstock .vs-vide{font-size:14px;font-weight:600;color:var(--noisette)}
+.vstock .vs-d{font-size:12.5px;color:var(--noisette)}
+.vstock .vs-sp{font-size:12px;font-weight:600;color:var(--caramel-d)}
+.vstock .vs-p{white-space:nowrap}
+/* Chiffres cliquables : la tuile ouvre le détail du comptage. */
+.vstock [data-vszone],.vstock [data-vstotal]{cursor:pointer;transition:background .15s,box-shadow .15s}
+.vstock [data-vszone]:hover,.vstock [data-vszone]:focus-visible{background:var(--creme-2);box-shadow:var(--ombre)}
+.vstock [data-vstotal]:hover b,.vstock [data-vstotal]:focus-visible b{text-decoration:underline;text-underline-offset:4px}
+.vstock [data-vszone]:focus-visible,.vstock [data-vstotal]:focus-visible{outline:none;box-shadow:var(--halo)}
+.vstock .vs-nom{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.vstock .vs-go{font-size:18px;line-height:1;color:var(--noisette)}
