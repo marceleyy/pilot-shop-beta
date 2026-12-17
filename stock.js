@@ -2179,10 +2179,11 @@ V.controle = async function () {
   if (STATE.user && STATE.user.role === 'manager') {
     const [, pf, ps] = await Promise.all([chargerPrixAchat().catch(() => {}),
       DB.get('stock:inventaire', null), DB.get('stock:sec', null)]);
+    const duJour = await stockDuJourParZone(ps);
     if (STATE.view !== 'controle' || page !== $('#page')) return;
     /* Deux dessins rapprochés (« Traité », retour d'un écran) : une seule carte. */
     const ancienne = $('#valeur-stock'); if (ancienne) ancienne.remove();
-    const html = carteValeurStock(pf, ps, true);
+    const html = carteValeurStock(pf, ps, true, duJour);
     if (html && page.firstChild) {
       const bvs = document.createElement('div');
       bvs.id = 'valeur-stock';
@@ -3366,9 +3367,41 @@ function voirInventaire(h, partie) {
    chambre froide + dernier du sec, chacun à ses prix du jour. Montrée sur
    l'écran Inventaire et sur la tour de contrôle (sans aller la générer).
    « bouton » ajoute un lien vers l'inventaire et son export. '' sans valeur. */
-function carteValeurStock(precedent, secPrec, bouton) {
-  const vf = precedent ? valeurStock(precedent.lignes, precedent.prix) : { total: 0, sansPrix: 0 };
-  const vs = secPrec ? valeurStock(secPrec.lignes, secPrec.prix) : { total: 0, sansPrix: 0 };
+/* Stock du jour, par zone, pour la valeur : chambre froide = stock réel
+   (dernier comptage + livraisons confirmées − ouvertures − pertes), sans les
+   familles comptées au sec ; sec = dernier comptage + livraisons confirmées
+   depuis. null si illisible : la carte retombe sur les comptages. */
+async function stockDuJourParZone(secPrec, articles, secAttendu) {
+  try {
+    const a = articles || (await stockReel()).articles;
+    const froid = {};
+    Object.keys(a || {}).forEach(c => { if (!articleEstSec(c)) froid[c] = a[c]; });
+    /* Chantilly, coulis, toppings : livrés et ouverts dans le journal du
+       stock, pas dans celui du sec. qteSec les lit là, comme l'écran Stock. */
+    const att = (secAttendu || await stockSecAttendu(secPrec)).lignes || {};
+    const sec = {};
+    /* Deux lignes d'une même saveur (« Café » et un ancien « cafe ») mènent
+       au même stock vivant : il n'est compté qu'une fois. */
+    const vus = new Set();
+    Object.keys(att).forEach(c => {
+      const v = typeof cleVivanteSec === 'function' ? cleVivanteSec(c, att) : null;
+      if (v && vus.has(v)) { sec[c] = 0; return; }
+      if (v) vus.add(v);
+      sec[c] = qteSec(c, a, att);
+    });
+    return { froid: froid, sec: sec };
+  } catch (e) { return null; }
+}
+
+function carteValeurStock(precedent, secPrec, bouton, duJour) {
+  const vfC = precedent ? valeurStock(precedent.lignes, precedent.prix) : { total: 0, sansPrix: 0 };
+  const vsC = secPrec ? valeurStock(secPrec.lignes, secPrec.prix) : { total: 0, sansPrix: 0 };
+  /* Valeur du jour : les quantités bougent avec les livraisons et les
+     sorties, aux prix du comptage (ceux du jour pour un article nouveau).
+     Une zone jamais comptée reste « Pas encore comptée ». */
+  const vf = duJour && precedent ? valeurStock(duJour.froid, precedent.prix) : vfC;
+  const vs = duJour && secPrec ? valeurStock(duJour.sec, secPrec.prix) : vsC;
+  const compte = { 'vs-froid': vfC, 'vs-sec': vsC };
   const total = vf.total + vs.total;
   if (!(total > 0)) return '';
   /* Une tuile par zone : sous-total, date du comptage, part du total et
@@ -3381,7 +3414,10 @@ function carteValeurStock(precedent, secPrec, bouton) {
       '" role="button" tabindex="0" aria-label="Détail ' + nom + '"' : '') + '><span class="vs-nom">' + nom +
       (inv ? '<span class="vs-go" aria-hidden="true">›</span>' : '') + '</span>' +
       (inv ? '<b class="vs-v">' + eur(v.total) + '</b>' +
-        '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' · <span class="vs-p">' + part + '\u00a0%</span></span>' +
+        (duJour
+          ? '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' : ' + eur(compte[cls].total) +
+            ' · <span class="vs-p">' + part + '\u00a0%</span></span>'
+          : '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' · <span class="vs-p">' + part + '\u00a0%</span></span>') +
         (v.sansPrix ? '<span class="vs-sp">' + v.sansPrix + ' ' +
           accord(v.sansPrix, 'produit sans prix', 'produits sans prix') + '</span>' : '')
         : '<b class="vs-v vs-vide">Pas encore compté</b>') + '</div>';
@@ -3389,7 +3425,7 @@ function carteValeurStock(precedent, secPrec, bouton) {
   const pf = Math.round(vf.total / total * 1000) / 10;
   return carte('<div class="vstock"><div class="ch"><h2>Valeur du stock</h2></div>' +
     '<div class="vs-total"' + (bouton ? ' data-vstotal role="button" tabindex="0"' : '') +
-      '><span class="vs-nom">Total HT</span><b>' + eur(total) + '</b></div>' +
+      '><span class="vs-nom">' + (duJour ? 'Total HT, stock du jour' : 'Total HT') + '</span><b>' + eur(total) + '</b></div>' +
     '<div class="vs-barre" role="img" aria-label="Chambre froide ' + partF + ' %, sec ' +
       (100 - partF) + ' %"><i class="vs-f" style="width:' + pf + '%"></i><i class="vs-s"></i></div>' +
     '<div class="vs-zones">' + zone('vs-froid', 'Chambre froide', vf, precedent, partF) +
@@ -3783,7 +3819,8 @@ V.inventaire = async function () {
   const listeSec = () => blocSec() ||
     '<p class="mini" style="margin-top:12px">Aucun produit ne correspond à « ' + esc(recherche) + ' ».</p>';
 
-  const valeurTotale = estManager ? carteValeurStock(precedent, secPrec) : '';
+  const valeurTotale = estManager
+    ? carteValeurStock(precedent, secPrec, false, await stockDuJourParZone(secPrec, articles, secAttendu)) : '';
 
   /* Liaisons des lignes (repli, fiche « ? », saisie du sec), dans tout l'écran
      ou seulement dans la liste du sec refaite par la recherche. */
