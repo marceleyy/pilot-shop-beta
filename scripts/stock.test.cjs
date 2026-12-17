@@ -25,6 +25,9 @@ function boutique(docs = {}) {
     FOURNISSEUR: { poidsMoyenLitre: 0.5 },
     FAMILLES_PRODUIT: [{ id: 'glace' }, { id: 'creme', stock: 'sec', refSec: 'pot' }],
     INVENTAIRE_SEC: [],
+    // Pages enregistrées au chargement de stock.js (Écart du sec, manager).
+    PAGES: {},
+    MENU_PLUS: { manager: [] },
     DB: {
       prelire() {},
       async get(k, defaut) { return Object.hasOwn(docs, k) ? docs[k] : defaut; }
