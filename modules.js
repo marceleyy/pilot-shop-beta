@@ -926,6 +926,13 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
            STATE.user.prenom + (bl.refuse ? ' a REFUSÉ la livraison ' : ' a réceptionné ') + bl.numero +
            ' (' + valides.length + ' réf.)');
          if (bl.refuse && typeof feedEcrit === 'function') await feedEcrit();
+         if (typeof signalerManager === 'function') {
+           if (bl.refuse) signalerManager('incident', 'refus:' + rec.id, 'Livraison refusée : ' + bl.numero,
+             'Refusée par ' + STATE.user.prenom + (bl.fournisseur ? ' · ' + bl.fournisseur : ''), 'reception');
+           else if (rec.aConfirmer && STATE.user.role !== 'manager') signalerManager('valider', 'reception:' + rec.id,
+             'Réception à confirmer : ' + bl.numero,
+             aStocker.length + ' ' + accord(aStocker.length, 'produit') + ' attendent un manager pour entrer au stock', 'reception');
+         }
          closeSheet();
          toast(bl.refuse ? 'Réception refusée et tracée'
            : (auStock ? 'Réception tracée. ' + auStock + ' ' + accord(auStock, 'produit entrera', 'produits entreront') + ' au stock après confirmation d’un manager' : 'Réception tracée, DLC suivie') +
@@ -1359,8 +1366,10 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
     const total2 = toutes2.length;
     const faits2 = toutes2.filter(estFaite).length;
     const cs = $('#page .card .cs');
-    if (cs && /sur \d+ tâches/.test(cs.textContent)) {
-      cs.textContent = cs.textContent.replace(/^\d+ sur \d+/, faits2 + ' sur ' + total2);
+    /* Texte recalculé en entier : en anglais, l'écran affiche « 0 of 10 tasks »
+       (i18n.js) et un remplacement sur le texte français ne trouvait rien. */
+    if (cs && /^\d+ (sur|of) \d+ (tâches|tasks)$/.test(cs.textContent.trim())) {
+      cs.textContent = faits2 + ' sur ' + total2 + ' tâches';
     }
     const barre = $('#page .jauge i');
     if (barre && total2) barre.style.width = Math.round(faits2 / total2 * 100) + '%';
@@ -1386,7 +1395,9 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
         }
       } catch (e) { toast('Passage non enregistré, réessayez', 'erreur'); }
     }
-    if (actif) await feed('ok', STATE.user.prenom + ' : ' + ligne2.querySelector('.tn').textContent);
+    /* Libellé lu dans la donnée, pas dans la page : traduite (i18n.js), elle
+       écrivait le journal partagé en anglais. */
+    if (actif) await feed('ok', STATE.user.prenom + ' : ' + (tache.t || ligne2.querySelector('.tn').textContent));
   });
    
      brancherVignettes(() => rendre('accueil'));
@@ -1743,6 +1754,9 @@ V.caisse = async function () {
       if (sg) sg.onclick = async () => {
         await feed('bad', STATE.user.prenom + ' signale un écart de fond de caisse : ' +
           eur(fondVeille) + ' laissés hier, ' + eur(num(compte)) + ' comptés ce matin (' + eur(d) + ')');
+        if (typeof signalerManager === 'function') signalerManager('caisse', 'fond:' + today(),
+          'Écart de fond de caisse : ' + eur(d),
+          eur(fondVeille) + ' laissés hier, ' + eur(num(compte)) + ' comptés ce matin par ' + STATE.user.prenom, 'caisse');
         await DB.push('anomalies', { id:uid(), categorie:'autre', gravite:'gene',
           titre:'Écart de fond de caisse : ' + eur(d),
           detail: eur(fondVeille) + ' laissés hier soir' +
@@ -1995,6 +2009,26 @@ V.caisse = async function () {
         r.par = STATE.user.prenom;
       }
       await DB.set('caisse:' + j, r);
+      /* Téléphone ou SMS du manager (alertes.js), sans attendre qu'un équipier
+         appuie sur « Signaler ». Une seule alerte par jour et par moment. */
+      if (typeof signalerManager === 'function') {
+        const au = (x, seuil) => x !== null && x !== undefined && Math.abs(x) > seuil;
+        if (mo === 's' && (au(r.ecart, SEUILS.caisseJourEur) || au(r.ecartCB, SEUILS.caisseJourEur) ||
+                           au(r.ecartEsp, SEUILS.caisseJourEur))) {
+          /* Le plus gros des deux écarts : +15 € carte et −15 € espèces font 0 au total. */
+          const pire = r.ecartEsp !== null && Math.abs(r.ecartEsp) > Math.abs(r.ecartCB) ? r.ecartEsp : r.ecartCB;
+          signalerManager('caisse', 'cloture:' + j, 'Écart de caisse à la fermeture : ' + eur(Math.abs(pire) > Math.abs(r.ecart) ? pire : r.ecart),
+            'Carte ' + eur(r.ecartCB) + (r.ecartEsp !== null ? ', espèces ' + eur(r.ecartEsp) : '') +
+            ' · validé par ' + STATE.user.prenom, 'caisse');
+        }
+        const seuilFond = SEUILS.ecartFondEur || 5;
+        if (mo === 'm' && fondVeille !== null && r.m_fond !== undefined && r.m_fond !== '' &&
+            Math.abs(num(r.m_fond) - fondVeille) >= seuilFond - 0.005) {
+          const d = +(num(r.m_fond) - fondVeille).toFixed(2);
+          signalerManager('caisse', 'fond:' + j, 'Écart de fond de caisse : ' + eur(d),
+            eur(fondVeille) + ' laissés hier, ' + eur(num(r.m_fond)) + ' comptés ce matin par ' + STATE.user.prenom, 'caisse');
+        }
+      }
       await feed(avant ? 'warn' : 'ok', STATE.user.prenom + (avant ? ' a revalidé' : ' a validé') + ' le comptage ' +
         (mo === 'm' ? 'd’ouverture' : 'de fermeture') + correction);
       toast('Comptage validé');
@@ -2430,6 +2464,13 @@ V.temp = async function () {
       rec.valide[mom.id] = { par:STATE.user.prenom, id:STATE.user.id, at:nowISO() };
       await sauver();
       await feed('ok', STATE.user.prenom + ' a validé les températures du ' + mom.label.toLowerCase());
+      /* Téléphone du manager (alertes.js) : une alerte par relevé validé. */
+      const critiques = ENCEINTES.filter(e => etatTemp(e, brut(e)) === 'crit');
+      if (critiques.length && typeof signalerManager === 'function') {
+        signalerManager('temp', j + ':' + mom.id,
+          critiques.length + ' ' + accord(critiques.length, 'enceinte') + ' en limite critique',
+          critiques.map(e => e.nom).join(', ') + ' · relevé du ' + mom.label.toLowerCase() + ' par ' + STATE.user.prenom, 'temp');
+      }
       toast('Relevé du ' + mom.label.toLowerCase() + ' validé');
       /* Le manager revient à sa Tour de contrôle, pas à la vue équipier. */
       rendre(vueAccueil());
@@ -3340,6 +3381,10 @@ function formulaireAnomalie() {
       await DB.set('anomalies', liste);
       await feed(gravite === 'bloquant' ? 'bad' : 'warn',
         STATE.user.prenom + ' signale : ' + memo.titre);
+      if (gravite === 'bloquant' && typeof signalerManager === 'function') {
+        signalerManager('incident', 'anomalie:' + liste[liste.length - 1].id, 'Anomalie bloquante',
+          memo.titre + ' · signalée par ' + STATE.user.prenom, 'controle');
+      }
       closeSheet();
       toast(messageEnvoi('anomalies', 'Signalement transmis'));
       rendre('anomalie');
