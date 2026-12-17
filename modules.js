@@ -1447,7 +1447,7 @@ V.caisse = async function () {
       if (sg) sg.onclick = async () => {
         await feed('bad', STATE.user.prenom + ' signale un écart de fond de caisse : ' +
           eur(fondVeille) + ' laissés hier, ' + eur(num(compte)) + ' comptés ce matin (' + eur(d) + ')');
-        if (typeof signalerManager === 'function') signalerManager('incident', 'fond:' + today(),
+        if (typeof signalerManager === 'function') signalerManager('caisse', 'fond:' + today(),
           'Écart de fond de caisse : ' + eur(d),
           eur(fondVeille) + ' laissés hier, ' + eur(num(compte)) + ' comptés ce matin par ' + STATE.user.prenom, 'caisse');
         await DB.push('anomalies', { id:uid(), categorie:'autre', gravite:'gene',
@@ -1646,6 +1646,26 @@ V.caisse = async function () {
         r.par = STATE.user.prenom;
       }
       await DB.set('caisse:' + j, r);
+      /* Téléphone ou SMS du manager (alertes.js), sans attendre qu'un équipier
+         appuie sur « Signaler ». Une seule alerte par jour et par moment. */
+      if (typeof signalerManager === 'function') {
+        const au = (x, seuil) => x !== null && x !== undefined && Math.abs(x) > seuil;
+        if (mo === 's' && (au(r.ecart, SEUILS.caisseJourEur) || au(r.ecartCB, SEUILS.caisseJourEur) ||
+                           au(r.ecartEsp, SEUILS.caisseJourEur))) {
+          /* Le plus gros des deux écarts : +15 € carte et −15 € espèces font 0 au total. */
+          const pire = r.ecartEsp !== null && Math.abs(r.ecartEsp) > Math.abs(r.ecartCB) ? r.ecartEsp : r.ecartCB;
+          signalerManager('caisse', 'cloture:' + j, 'Écart de caisse à la fermeture : ' + eur(Math.abs(pire) > Math.abs(r.ecart) ? pire : r.ecart),
+            'Carte ' + eur(r.ecartCB) + (r.ecartEsp !== null ? ', espèces ' + eur(r.ecartEsp) : '') +
+            ' · validé par ' + STATE.user.prenom, 'caisse');
+        }
+        const seuilFond = SEUILS.ecartFondEur || 5;
+        if (mo === 'm' && fondVeille !== null && r.m_fond !== undefined && r.m_fond !== '' &&
+            Math.abs(num(r.m_fond) - fondVeille) >= seuilFond - 0.005) {
+          const d = +(num(r.m_fond) - fondVeille).toFixed(2);
+          signalerManager('caisse', 'fond:' + j, 'Écart de fond de caisse : ' + eur(d),
+            eur(fondVeille) + ' laissés hier, ' + eur(num(r.m_fond)) + ' comptés ce matin par ' + STATE.user.prenom, 'caisse');
+        }
+      }
       await feed(avant ? 'warn' : 'ok', STATE.user.prenom + (avant ? ' a revalidé' : ' a validé') + ' le comptage ' +
         (mo === 'm' ? 'd’ouverture' : 'de fermeture') + correction);
       toast('Comptage validé');

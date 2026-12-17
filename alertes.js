@@ -38,7 +38,8 @@ const ALERTES = {
     ['temp',     'Température critique', 'Dès qu’un relevé validé dépasse la limite.'],
     ['rupture',  'Rupture signalée',     'Quand l’équipe signale un produit manquant au réassort.'],
     ['valider',  'À confirmer',          'Inventaire ou réception qui attend un manager.'],
-    ['incident', 'Incident',             'Livraison refusée, anomalie bloquante, écart de fond de caisse.']
+    ['caisse',   'Caisse',               'Écart à la fermeture de caisse, ou fond de caisse du matin différent de la veille.'],
+    ['incident', 'Incident',             'Livraison refusée, anomalie bloquante.']
   ]
 };
 
@@ -77,10 +78,10 @@ async function alEnregistrer(sub, types) {
     method: 'POST',
     headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ id:id, site:APP.site, data:{
-      endpoint:j.endpoint, keys:j.keys, types:types,
+      endpoint:j.endpoint, keys:j.keys, types:types, v:2,
       prenom:STATE.user.prenom, employe:STATE.user.id, at:nowISO() } })
   });
-  alEcrire(ALERTES.moi, { id:id, types:types, prenom:STATE.user.prenom });
+  alEcrire(ALERTES.moi, { id:id, types:types, prenom:STATE.user.prenom, v:2 });
   return id;
 }
 
@@ -203,7 +204,10 @@ V.alertes = async function () {
     } catch (e) {}
   }
   if (STATE.view !== 'alertes') return;
-  const types = moi && Array.isArray(moi.types) ? moi.types : ALERTES.types.map(t => t[0]);
+  const types = moi && Array.isArray(moi.types) ? moi.types.slice() : ALERTES.types.map(t => t[0]);
+  /* Inscription d'avant le type « Caisse » : le serveur la lui envoie avec
+     « Incident », l'écran le montre coché. */
+  if (moi && !moi.v && types.indexOf('incident') >= 0 && types.indexOf('caisse') < 0) types.push('caisse');
 
   $('#page').innerHTML =
     (!p.ok
@@ -225,7 +229,9 @@ V.alertes = async function () {
       '</label>').join('') + '</div>' +
     '<p class="mini" style="margin-top:14px">Vous n’êtes pas prévenu de ce que vous faites vous-même. ' +
       'Une même alerte ne part qu’une fois. Un relevé validé hors ligne n’est vu par le serveur qu’au retour du ' +
-      'réseau : en attendant, « Frigos non relevés » peut partir à tort.</p>';
+      'réseau : en attendant, « Frigos non relevés » peut partir à tort.</p>' +
+    '<div id="al-sms"></div>';
+  alSmsEcran();
 
   const choisis = () => $$('#page [data-type]').filter(c => c.checked).map(c => c.dataset.type);
   const on = $('#al-on'), off = $('#al-off'), essai = $('#al-essai');
@@ -264,3 +270,92 @@ V.alertes = async function () {
     } catch (e) { toast('Enregistrement impossible : réessayez avec du réseau', 'erreur'); c.checked = !c.checked; }
   });
 };
+
+/* -----------------------------------------------------------------------------
+   SMS AU MANAGER
+   Un numéro par boutique, choisi par un manager. Il est rangé côté serveur
+   (table alertes_sms, que seule la fonction lit) : l'appareil n'en voit
+   qu'une version masquée. Enregistrer ou envoyer un essai demande le code
+   d'un manager, vérifié par le serveur.
+   -------------------------------------------------------------------------- */
+async function alSms(corps) {
+  const jeton = (typeof jetonValide === 'function') ? await jetonValide() : null;
+  if (!jeton) throw new Error('Appareil non rattaché');
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), OFFLINE.timeoutReseauMs);
+  try {
+    const r = await fetch(SUPABASE.url + '/functions/v1/' + ALERTES.fonction, {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'apikey':SUPABASE.anonKey, 'Authorization':'Bearer ' + jeton, 'Content-Type':'application/json' },
+      body: JSON.stringify(corps)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erreur || ('Erreur ' + r.status));
+    return j;
+  } catch (e) {
+    throw e.name === 'AbortError' || e instanceof TypeError ? new Error('Pas de réseau') : e;
+  } finally { clearTimeout(to); }
+}
+
+async function alSmsEcran() {
+  const box = $('#al-sms');
+  if (!box) return;
+  const titre = '<div class="entete"><h3>SMS au manager</h3></div>';
+  if (!(SUPABASE.url && SUPABASE.anonKey)) { box.innerHTML = ''; return; }
+  let c;
+  try { c = await alSms({ action:'sms-lire' }); }
+  catch (e) {
+    if (STATE.view !== 'alertes') return;
+    box.innerHTML = titre + '<p class="mini">Réglage des SMS illisible : ' + esc(e.message) + '.</p>';
+    return;
+  }
+  if (STATE.view !== 'alertes' || !$('#al-sms')) return;
+  if (!c.fournisseur) {
+    box.innerHTML = titre + '<p class="mini">L’envoi de SMS n’est pas encore branché sur le serveur.</p>';
+    return;
+  }
+  /* « Caisse » proposée par défaut seulement avant le premier réglage. */
+  const types = c.par ? (c.types || []) : ['caisse'];
+  box.innerHTML = titre +
+    carte('<p style="margin:0 0 10px"><b>' + (c.actif ? 'SMS actifs vers ' + esc(c.numero) : 'SMS désactivés') + '</b>' +
+        (c.par ? '<span class="mini" style="display:block">Réglé par ' + esc(c.par) + '</span>' : '') + '</p>' +
+      (c.fournisseur === 'free'
+        ? '<p class="mini">Les SMS partent vers la ligne Free Mobile reliée au serveur, quel que soit le numéro saisi.</p>' : '') +
+      '<label class="mini" for="al-sms-num">' + (c.numero ? 'Changer de numéro (laisser vide pour garder ' + esc(c.numero) + ')' : 'Numéro de mobile') + '</label>' +
+      '<input type="tel" id="al-sms-num" autocomplete="off" inputmode="tel" placeholder="06 12 34 56 78">' +
+      '<div class="stack" style="margin-top:10px">' + ALERTES.types.map(t =>
+        '<label style="display:flex;gap:10px;align-items:center">' +
+          '<input type="checkbox" data-sms="' + t[0] + '"' + (types.indexOf(t[0]) >= 0 ? ' checked' : '') +
+          ' style="width:20px;height:20px">' + esc(t[1]) + '</label>').join('') + '</div>' +
+      '<label style="display:flex;gap:10px;align-items:center;margin-top:12px">' +
+        '<input type="checkbox" id="al-sms-actif"' + (c.actif || !c.numero ? ' checked' : '') + ' style="width:20px;height:20px">' +
+        '<b>Envoyer ces alertes par SMS</b></label>' +
+      '<label class="mini" for="al-sms-pin" style="margin-top:12px;display:block">Votre code manager</label>' +
+      '<input type="password" id="al-sms-pin" inputmode="numeric" maxlength="4" autocomplete="off">' +
+      '<div class="actions" style="margin-top:12px">' +
+        '<button class="btn menthe" id="al-sms-ok">Enregistrer</button>' +
+        (c.numero ? '<button class="btn clair" id="al-sms-essai">SMS d’essai</button>' : '') +
+      '</div>' +
+      '<p class="mini" style="margin-top:10px">Un SMS par alerte, plafonné par jour. Vous n’êtes pas prévenu de ce que vous faites vous-même.</p>', 'solide');
+
+  const pin = () => ($('#al-sms-pin').value || '').replace(/\D/g, '');
+  const ok = $('#al-sms-ok'), essai = $('#al-sms-essai');
+  ok.onclick = async () => {
+    if (pin().length !== 4) { toast('Saisissez votre code à 4 chiffres', 'erreur'); return; }
+    ok.disabled = true;
+    try {
+      await alSms({ action:'sms-enregistrer', employe:STATE.user.id, pin:pin(),
+        numero:($('#al-sms-num').value || '').trim(), actif:$('#al-sms-actif').checked,
+        types:$$('#page [data-sms]').filter(x => x.checked).map(x => x.dataset.sms) });
+      toast('SMS enregistrés');
+      alSmsEcran();
+    } catch (e) { toast(e.message || 'Enregistrement impossible', 'erreur'); ok.disabled = false; }
+  };
+  if (essai) essai.onclick = async () => {
+    if (pin().length !== 4) { toast('Saisissez votre code à 4 chiffres', 'erreur'); return; }
+    essai.disabled = true;
+    try { await alSms({ action:'sms-essai', employe:STATE.user.id, pin:pin() }); toast('SMS d’essai envoyé'); }
+    catch (e) { toast(e.message || 'Envoi impossible', 'erreur'); }
+    essai.disabled = false;
+  };
+}

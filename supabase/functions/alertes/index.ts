@@ -16,11 +16,17 @@
    Secrets à poser (supabase secrets set …) :
      VAPID_PUBLIQUE, VAPID_PRIVEE, VAPID_SUJET (mailto:… ou https://…),
      ALERTES_CRON_SECRET.
+     SMS (facultatif, voir sms.js) : SMS_FOURNISSEUR (ovh ou free) et ses clés,
+     SMS_PLAFOND_JOUR (20 par défaut).
+   Le numéro qui reçoit les SMS est choisi par un manager dans l'appli et rangé
+   dans alertes_sms, que seule cette fonction lit : il n'est ni dans le code
+   ni dans les tables lues par les appareils.
    Déploiement : supabase functions deploy alertes --no-verify-jwt
    (le jeton est vérifié ici, pour laisser passer l'appel de pg_cron).
    ============================================================================= */
 
 import { envoyer } from './webpush.js';
+import { envoyerSms, fournisseur, masquer, normaliserNumero, texteSms } from './sms.js';
 
 const URL_BASE = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -31,12 +37,17 @@ const VAPID = {
   privee: Deno.env.get('VAPID_PRIVEE') ?? '',
   sujet: Deno.env.get('VAPID_SUJET') ?? '',
 };
+const PUSH_OK = !!(VAPID.publique && VAPID.privee && VAPID.sujet);
+/* Garde-fou sur la facture : au plus N SMS par boutique et par jour. */
+const PLAFOND_SMS = Math.max(1, +(Deno.env.get('SMS_PLAFOND_JOUR') ?? '') || 20);
+/* Codes manager faux acceptés avant blocage, par boutique et par jour. */
+const ESSAIS_CODE = 10;
 const FUSEAU = 'Europe/Paris';
 const HORAIRES_DEF = { ouverture: '09:30', fermeture: '23:00', joursOuverture: [1, 2, 3, 4, 5, 6, 7] };
 /* Délais avant de prévenir, en minutes après l'ouverture et la fermeture. */
 const RETARD = { matin: 30, soir: 15 };
 /* Types qu'un appareil peut envoyer ; « frigos » vient seulement de pg_cron. */
-const TYPES_APPAREIL = ['temp', 'rupture', 'valider', 'incident', 'essai'];
+const TYPES_APPAREIL = ['temp', 'rupture', 'valider', 'incident', 'caisse', 'essai'];
 /* Garde-fou : au plus 30 alertes par boutique en 10 minutes. */
 const PLAFOND = { n: 30, minutes: 10 };
 
@@ -70,20 +81,26 @@ function egal(a: string, b: string) {
 const court = (s: unknown, n: number) => String(s ?? '').slice(0, n);
 
 /* Réserve la clé de l'alerte. Faux si elle est déjà partie. */
-async function reserver(site: string, cle: string): Promise<boolean> {
-  const r = await rest('alertes_envoyees', {
+async function reserver(site: string, cle: string, table = 'alertes_envoyees'): Promise<boolean> {
+  const r = await rest(table, {
     method: 'POST',
     headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
     body: JSON.stringify({ site, id: cle }),
   });
-  if (!r.ok) throw new Error('alertes_envoyees ' + r.status + ' ' + await r.text());
+  if (!r.ok) throw new Error(table + ' ' + r.status + ' ' + await r.text());
   const l = await r.json();
   return Array.isArray(l) && l.length > 0;
 }
 
 type Alerte = { type: string; titre: string; texte: string; vue?: string; auteur?: string; abonnement?: string };
 
+/* Un téléphone inscrit avant l'arrivée du type « caisse » (sans v:2) avait
+   l'écart de fond de caisse dans « incident » : il continue de le recevoir. */
+const veut = (d: any, type: string) => !Array.isArray(d.types) || d.types.indexOf(type) >= 0 ||
+  (type === 'caisse' && !d.v && d.types.indexOf('incident') >= 0);
+
 async function diffuser(site: string, cle: string, a: Alerte) {
+  if (!PUSH_OK) return { envoyes: 0, cibles: 0, temporaires: 0 };
   const r = await rest('abonnements_push?site=eq.' + enc(site) + '&select=id,data');
   if (!r.ok) throw new Error('abonnements_push ' + r.status);
   const abos = (await r.json()) as { id: string; data: any }[];
@@ -92,7 +109,7 @@ async function diffuser(site: string, cle: string, a: Alerte) {
     if (!d.endpoint || !d.keys) return false;
     /* L'essai ne vise que le téléphone de la personne qui le demande. */
     if (a.type === 'essai') return x.id === a.abonnement && d.prenom === a.auteur;
-    if (Array.isArray(d.types) && d.types.indexOf(a.type) < 0) return false;
+    if (!veut(d, a.type)) return false;
     /* On ne se prévient pas soi-même de ce qu'on vient de faire. */
     return !a.auteur || d.prenom !== a.auteur;
   });
@@ -114,12 +131,125 @@ async function diffuser(site: string, cle: string, a: Alerte) {
   return { envoyes, cibles: cibles.length, temporaires };
 }
 
-/* Réserve, envoie, et rend la clé si aucun téléphone n'a pu être joint :
-   sinon l'alerte serait marquée « partie » sans être arrivée nulle part. */
+/* -----------------------------------------------------------------------------
+   SMS : un seul numéro par boutique, choisi par un manager (alertes_sms,
+   ligne « reglage »). Le compteur du jour est sur sa propre ligne, pour ne
+   jamais réécrire le réglage pendant qu'un manager le change.
+   -------------------------------------------------------------------------- */
+async function ecrireLigne(table: string, site: string, id: string, data: unknown) {
+  const r = await rest(table, {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ site, id, data }),
+  });
+  if (!r.ok) throw new Error(table + ' ' + r.status);
+}
+
+/* Places du jour (SMS, codes faux) : une ligne par place, prise par une
+   insertion qui échoue si elle existe déjà. Deux requêtes simultanées ne
+   peuvent donc pas prendre la même place : le plafond tient même sous rafale.
+   Rend le nom de la place prise, ou null si tout est pris. */
+async function prendrePlace(site: string, sorte: string, plafond: number) {
+  const jour = maintenant().jour;
+  for (let k = 1; k <= plafond; k++) {
+    const id = sorte + ':' + jour + ':' + k;
+    if (await reserver(site, id, 'alertes_sms')) return id;
+  }
+  return null;
+}
+const rendrePlace = (site: string, id: string) =>
+  rest('alertes_sms?site=eq.' + enc(site) + '&id=eq.' + enc(id), { method: 'DELETE' }).catch(() => {});
+
+/* Une panne passagère du fournisseur rend la place : elle ne consomme pas
+   le plafond. Plafond atteint : l'alerte reste marquée partie (pas de relance). */
+async function smsVers(site: string, numero: string, message: string) {
+  const place = await prendrePlace(site, 'sms', PLAFOND_SMS);
+  if (!place) return { envoyes: 0, cibles: 1, temporaires: 0, plafond: true };
+  const r = await envoyerSms(numero, message);
+  if (!r.ok && r.temporaire) await rendrePlace(site, place);
+  return { envoyes: r.ok ? 1 : 0, cibles: 1, temporaires: !r.ok && r.temporaire ? 1 : 0 };
+}
+
+async function diffuserSms(site: string, _cle: string, a: Alerte) {
+  const rien = { envoyes: 0, cibles: 0, temporaires: 0 };
+  if (!fournisseur() || a.type === 'essai') return rien;
+  const c = await lireDonnee('alertes_sms', site, 'reglage');
+  /* Pas d'exclusion de l'auteur ici : le numéro peut être celui d'une autre
+     personne que le manager qui l'a réglé. */
+  if (!c || !c.actif || !c.numero || !Array.isArray(c.types) || c.types.indexOf(a.type) < 0) return rien;
+  return smsVers(site, c.numero, texteSms(a.titre, a.texte));
+}
+
+/* Le code est vérifié ici, contre la fiche de l'équipe en base. Limite : les
+   fiches (sel et code haché) sont copiées sur chaque appareil, donc un
+   appareil de la boutique peut retrouver un code hors ligne. Les vrais
+   garde-fous sont le plafond de SMS, le numéro masqué et le nom affiché de
+   la dernière personne qui a fait le réglage. */
+async function sha256Hex(s: string) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function managerVerifie(site: string, employe: unknown, pin: unknown) {
+  const code = String(pin ?? '');
+  if (!/^\d{4}$/.test(code)) return null;
+  const equipe = await lireDonnee('reglages', site, 'equipe');
+  const e = Array.isArray(equipe) ? equipe.find((x: any) => x && x.id === employe) : null;
+  if (!e || e.role !== 'manager') return null;
+  if (e.pinH) return e.sel && (await sha256Hex(e.sel + ':' + code)) === e.pinH ? e : null;
+  return e.pin !== undefined && e.pin !== null && String(e.pin) === code ? e : null;
+}
+
+const vueSms = (c: any) => ({
+  fournisseur: fournisseur(), actif: !!(c && c.actif), types: (c && c.types) || [],
+  numero: c && c.numero ? masquer(c.numero) : '', par: (c && c.prenom) || '', at: (c && c.at) || '',
+});
+
+async function actionSms(site: string, b: any) {
+  if (b.action === 'sms-lire') return reponse(200, vueSms(await lireDonnee('alertes_sms', site, 'reglage')));
+  if (!fournisseur()) return reponse(409, { erreur: 'Envoi de SMS non configuré sur le serveur' });
+  /* Dix codes faux par jour, puis plus rien, même le bon : deviner un code à
+     4 chiffres devient impossible. Vérifié avant le code, pour ne rien
+     révéler une fois bloqué. */
+  /* La place est prise AVANT de vérifier le code : une rafale de requêtes
+     ne peut pas essayer plus de dix codes. Un bon code rend sa place. */
+  const place = await prendrePlace(site, 'code', ESSAIS_CODE);
+  if (!place) return reponse(429, { erreur: 'Trop de codes faux aujourd’hui' });
+  const e = await managerVerifie(site, b.employe, b.pin);
+  if (!e) return reponse(403, { erreur: 'Code manager incorrect' });
+  await rendrePlace(site, place);
+
+  const avant = (await lireDonnee('alertes_sms', site, 'reglage')) || {};
+  if (b.action === 'sms-essai') {
+    if (!avant.numero) return reponse(400, { erreur: 'Aucun numéro enregistré' });
+    const r = await smsVers(site, avant.numero, texteSms('Essai', 'Les alertes SMS arrivent bien sur ce numero.'));
+    return reponse(r.envoyes ? 200 : (r as any).plafond ? 429 : 502, { ok: !!r.envoyes });
+  }
+  if (b.action !== 'sms-enregistrer') return reponse(400, { erreur: 'Action inconnue' });
+  let numero = avant.numero || '';
+  if (b.numero !== undefined && b.numero !== '') {
+    const n = normaliserNumero(b.numero);
+    if (!n) return reponse(400, { erreur: 'Numéro de mobile invalide' });
+    numero = n;
+  }
+  const types = Array.isArray(b.types) ? b.types.filter((t: unknown) => TYPES_APPAREIL.concat('frigos').indexOf(String(t)) >= 0 && t !== 'essai') : [];
+  if (b.actif && !numero) return reponse(400, { erreur: 'Numéro de mobile requis' });
+  const c = { numero, types, actif: !!b.actif && !!numero, prenom: court(e.prenom, 40), employe: e.id, at: new Date().toISOString() };
+  await ecrireLigne('alertes_sms', site, 'reglage', c);
+  return reponse(200, vueSms(c));
+}
+
+/* Réserve, envoie (notifications puis SMS), et rend la clé si rien n'a pu
+   être joint : sinon l'alerte serait marquée « partie » sans être arrivée
+   nulle part. */
 async function reserverEtDiffuser(site: string, cle: string, a: Alerte) {
   if (!(await reserver(site, cle))) return null;
-  let r;
-  try { r = await diffuser(site, cle, a); } catch (_) { r = { envoyes: 0, cibles: 1, temporaires: 1 }; }
+  const r = { envoyes: 0, cibles: 0, temporaires: 0 };
+  for (const canal of [diffuser, diffuserSms]) {
+    try {
+      const x = await canal(site, cle, a);
+      r.envoyes += x.envoyes; r.cibles += x.cibles; r.temporaires += x.temporaires;
+    } catch (_) { r.cibles++; r.temporaires++; }
+  }
   /* On ne rend la clé que pour une panne passagère : un refus définitif
      relancé chaque minute contournerait aussi le plafond d'alertes. */
   if (r.envoyes === 0 && r.temporaires > 0) {
@@ -159,7 +289,9 @@ async function envoyerTout(site: string, aFaire: [string, Alerte][], bilan: Reco
 async function tourneeFrigos() {
   const r = await rest('abonnements_push?select=site');
   if (!r.ok) throw new Error('abonnements_push ' + r.status);
-  const sites = [...new Set(((await r.json()) as { site: string }[]).map((x) => x.site))];
+  const rs = await rest('alertes_sms?id=eq.reglage&select=site');
+  const sms = rs.ok ? ((await rs.json()) as { site: string }[]) : [];
+  const sites = [...new Set(((await r.json()) as { site: string }[]).concat(sms).map((x) => x.site))];
   const t = maintenant();
   const bilan: Record<string, unknown> = {};
   for (const site of sites) {
@@ -216,7 +348,7 @@ async function siteDuJeton(req: Request): Promise<string | null> {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reponse(405, { erreur: 'POST attendu' });
-  if (!VAPID.publique || !VAPID.privee || !VAPID.sujet) return reponse(500, { erreur: 'Clés VAPID absentes' });
+  if (!PUSH_OK && !fournisseur()) return reponse(500, { erreur: 'Ni clés VAPID ni SMS configurés' });
 
   try {
     /* 1. Tournée planifiée */
@@ -229,6 +361,8 @@ Deno.serve(async (req) => {
     if (!site) return reponse(401, { erreur: 'Appareil non rattaché' });
     let b: any;
     try { b = await req.json(); } catch (_) { return reponse(400, { erreur: 'Corps illisible' }); }
+    /* Réglage des SMS (écran Alertes, manager) */
+    if (b && typeof b.action === 'string' && /^sms-/.test(b.action)) return await actionSms(site, b);
     if (!b || TYPES_APPAREIL.indexOf(b.type) < 0) return reponse(400, { erreur: 'Type inconnu' });
     const cle = court(b.cle, 120);
     if (!cle) return reponse(400, { erreur: 'Clé manquante' });

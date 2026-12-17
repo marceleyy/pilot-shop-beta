@@ -1,7 +1,7 @@
 -- =============================================================================
 -- PILOT-SHOP — alertes sur le téléphone du manager (alertes.js)
 --
--- BLOC 1 : les deux tables. À lancer avant la mise en ligne de l'application.
+-- BLOC 1 : les trois tables. À lancer avant la mise en ligne de l'application.
 -- BLOC 2 : la tournée des frigos toutes les 10 minutes (pg_cron + pg_net),
 --          après le déploiement de la fonction « alertes ».
 -- Rejouable.
@@ -37,6 +37,19 @@ create table if not exists public.alertes_envoyees (
 );
 alter table public.alertes_envoyees enable row level security;
 revoke all on public.alertes_envoyees from anon, authenticated;
+
+/* SMS au manager : le numéro choisi dans l'appli (ligne « reglage »), le
+   compteur du jour et les codes faux. Comme alertes_envoyees : seule la
+   fonction y accède, les appareils ne peuvent ni lire ni écrire le numéro. */
+create table if not exists public.alertes_sms (
+  site       text not null,
+  id         text not null,
+  data       jsonb,
+  created_at timestamptz not null default now(),
+  primary key (site, id)
+);
+alter table public.alertes_sms enable row level security;
+revoke all on public.alertes_sms from anon, authenticated;
 
 notify pgrst, 'reload schema';
 
