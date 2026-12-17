@@ -3380,7 +3380,15 @@ async function stockDuJourParZone(secPrec, articles, secAttendu) {
        stock, pas dans celui du sec. qteSec les lit là, comme l'écran Stock. */
     const att = (secAttendu || await stockSecAttendu(secPrec)).lignes || {};
     const sec = {};
-    Object.keys(att).forEach(c => { sec[c] = qteSec(c, a, att); });
+    /* Deux lignes d'une même saveur (« Café » et un ancien « cafe ») mènent
+       au même stock vivant : il n'est compté qu'une fois. */
+    const vus = new Set();
+    Object.keys(att).forEach(c => {
+      const v = typeof cleVivanteSec === 'function' ? cleVivanteSec(c, att) : null;
+      if (v && vus.has(v)) { sec[c] = 0; return; }
+      if (v) vus.add(v);
+      sec[c] = qteSec(c, a, att);
+    });
     return { froid: froid, sec: sec };
   } catch (e) { return null; }
 }
