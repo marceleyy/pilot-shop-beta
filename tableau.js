@@ -9,8 +9,11 @@
    Les données viennent des modules existants (taches.js, preaudit.js,
    relevés « temp:<jour> », registre « pertes:<jour> », ruptures, période).
    Les boutons ouvrent les écrans ou les feuilles qui existent déjà.
-   Le reste de la tour de contrôle (alertes, urgences, fil « En direct »)
-   reste en dessous, inchangé.
+   Le haut de la tour (météo, personne en service, valeur du stock, articles
+   à commander, alertes) est déplacé dans le tableau par tdbRanger, qui retire
+   les alertes et compteurs en double. Le reste (consommation, période,
+   urgences, fil « En direct ») reste en dessous, sous « Suivi du jour ».
+   Articles à commander et alertes y deviennent des tuiles carrées (#tdb-tuiles).
 
    Chargé en dernier, après taches.js.
    ============================================================================= */
@@ -35,17 +38,21 @@ const tdbJourCourt = d => +d.slice(8, 10) + ' ' + tdbMois[+d.slice(5, 7) - 1];
 const tdbLundi = d => addD(d, -(((new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)).getDay()) + 6) % 7));
 const tdbNombre = v => (Math.round(v * 10) / 10).toLocaleString('fr-FR');
 
-/* Dernière mesure d'une enceinte : soir, sinon matin, du jour puis de la veille. */
+/* Dernière mesure d'une enceinte : soir, sinon matin, du jour puis de la veille.
+   Une mesure de la veille est dite « hier » et ne compte jamais comme
+   conforme aujourd'hui : sans relevé du jour, la tuile disait « OK » et la
+   zone Frigos « tout est conforme ». Un problème d'hier reste signalé. */
 function tdbEtatEnceinte(en, auj, veille) {
   for (const t of [auj, veille]) {
     if (!t) continue;
+    const hier = t === veille ? ' · hier' : '';
     for (const mo of ['s', 'm']) {
       const v = t[mo + '_' + en.id];
-      if (v === 'HS') return { c:'bad', txt:'Hors service' };
+      if (v === 'HS') return { c:'bad', txt:'Hors service' + hier };
       const e = etatTemp(en, v);
-      if (e === 'crit') return { c:'bad', txt:'Critique · ' + v + ' °C' };
-      if (e === 'rouge') return { c:'warn', txt:'Hors cible · ' + v + ' °C' };
-      if (e === 'vert') return { c:'ok', txt:'OK · ' + v + ' °C' };
+      if (e === 'crit') return { c:'bad', txt:'Critique · ' + v + ' °C' + hier };
+      if (e === 'rouge') return { c:'warn', txt:'Hors cible · ' + v + ' °C' + hier };
+      if (e === 'vert') return hier ? { c:'n', txt:'Non relevé · hier ' + v + ' °C' } : { c:'ok', txt:'OK · ' + v + ' °C' };
     }
   }
   return { c:'n', txt:'Non relevé' };
@@ -251,9 +258,9 @@ function tdbCourbe(v, cls) {
   const p = v.map((x, i) => [m + i * (W - 2 * m) / (v.length - 1), H - m - (x - mn) / r * (H - 2 * m)]);
   const d = p.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ');
   return '<svg class="' + cls + '" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">' +
-    '<defs><linearGradient id="tdbg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#FFD9C2" stop-opacity=".45"/><stop offset="1" stop-color="#FFD9C2" stop-opacity="0"/></linearGradient></defs>' +
+    '<defs><linearGradient id="tdbg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#E6D3B3" stop-opacity=".45"/><stop offset="1" stop-color="#E6D3B3" stop-opacity="0"/></linearGradient></defs>' +
     '<path d="' + d + ' L' + p[p.length - 1][0] + ' ' + H + ' L' + p[0][0] + ' ' + H + 'Z" fill="url(#tdbg)"/>' +
-    '<path class="tdb-trace" d="' + d + '" fill="none" stroke="#FFD9C2" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>';
+    '<path class="tdb-trace" d="' + d + '" fill="none" stroke="#E6D3B3" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>';
 }
 function tdbAnneau(part, txt) {
   const C = 2 * Math.PI * 22, x = Math.max(0, Math.min(1, part || 0));
@@ -318,11 +325,15 @@ async function tdbDessiner(page) {
   const n = ++_tdbRendu;
   const d = await tdbDonnees();
   if (n !== _tdbRendu || STATE.view !== 'controle' || page !== $('#page')) return;
-  const ancien = $('#tdb'); if (ancien) ancien.remove();
+  const ancien = $('#tdb');
+  /* Blocs déjà rangés dans l'ancien tableau (voir tdbRanger) : on les reprend. */
+  const deja = ancien ? [...ancien.querySelectorAll('#tdb-jour > [id]')] : [];
+  if (ancien) ancien.remove();
   const bloc = document.createElement('div');
   bloc.id = 'tdb';
   bloc.className = 'tdb-verre';
   bloc.innerHTML = '<div class="tdb-fenetre">' + tdbCompteurs(d) +
+    '<div id="tdb-jour"></div>' +
     '<div class="tdb-haut">' + tdbSurveiller(d) + tdbHero(d) + '</div>' + tdbZones(d) +
     '<div class="tdb-grille">' +
     '<div class="tdb-col">' + tdbActions(d) + tdbEquipements(d) + '</div>' +
@@ -332,6 +343,7 @@ async function tdbDessiner(page) {
   /* Après le rappel « Mise en route » s'il est là, avant tout le reste. */
   const guide = page.firstChild && page.firstChild.querySelector && page.firstChild.querySelector('#gd-rep') ? page.firstChild : null;
   page.insertBefore(bloc, guide ? guide.nextSibling : page.firstChild);
+  tdbRanger(bloc, deja, d);
 
   const redessiner = () => rendre('controle');
   bloc.querySelectorAll('[data-tdb-go]').forEach(b => b.onclick = () => {
@@ -365,6 +377,50 @@ async function tdbDessiner(page) {
     }).catch(() => { const sc = bloc.querySelector('#tdb-score'); if (sc) sc.textContent = '—'; const zt = bloc.querySelector('#tdb-z-pa-txt'); if (zt) zt.textContent = '—'; });
   }
 }
+/* Le haut de la tour de contrôle (météo, personne en service, valeur du stock,
+   articles à commander, alertes) s'affichait sous le tableau, en double de ce
+   qu'il montre déjà. On déplace ces blocs dedans, sans les redessiner : leurs
+   boutons gardent leurs actions, et la météo arrivée en retard retrouve sa
+   grille (#ctl-meteo). Les alertes déjà couvertes par les compteurs, « À
+   surveiller » et les zones (data-doublon, app.js) sont retirées. */
+function tdbRanger(bloc, deja, d) {
+  const jour = bloc.querySelector('#tdb-jour');
+  if (!jour) return;
+  deja.forEach(x => jour.appendChild(x));
+  ['ctl-meteo', 'valeur-stock', 'sous-seuil', 'ctl-alertes'].forEach(id => {
+    const x = document.getElementById(id);
+    if (x && !jour.contains(x)) jour.appendChild(x);
+  });
+  /* Un doublon n'est retiré que si le tableau montre bien la même chose : si
+     sa lecture a échoué (compteur à 0 par repli), l'alerte d'origine reste.
+     Alerte : retirée si le tableau en compte au moins une. Compteur
+     (data-n) : retiré si le tableau affiche le même nombre. */
+  const urg = d.ouvertes.filter(t => tbEnRetard(t) || t.priorite === 'urgente').length;
+  const compte = { taches:urg, ruptures:d.ruptures.length, perimes:d.perimes };
+  (bloc.parentNode || jour).querySelectorAll('[data-doublon]').forEach(x => {
+    const n = compte[x.dataset.doublon];
+    if (n === undefined) return;
+    if (x.dataset.n !== undefined ? n === +x.dataset.n : n > 0) x.remove();
+  });
+  const kp = document.getElementById('ctl-kpi-per');
+  if (kp && kp.children.length === 2) kp.className = 'grid g2';
+  const al = jour.querySelector('#ctl-alertes');
+  /* Toutes les alertes sont déjà dans le tableau : on le dit, plutôt qu'un vide. */
+  if (al && !al.querySelector('.alerte')) al.innerHTML = '<div class="alerte ok"><span class="ai">•</span><div><b>Rien d’autre à signaler</b>' +
+    '<p>Caisse, relevés et nettoyage sont à jour ; le reste est dans le tableau.</p></div></div>';
+  /* Articles à commander et alertes : tuiles carrées sur une grille, comme
+     les compteurs du haut (styles dans amorino.css). */
+  let tu = jour.querySelector('#tdb-tuiles');
+  if (!tu) { tu = document.createElement('div'); tu.id = 'tdb-tuiles'; }
+  ['sous-seuil', 'ctl-alertes'].forEach(id => { const x = document.getElementById(id); if (x && jour.contains(x)) tu.appendChild(x); });
+  if (tu.children.length) jour.appendChild(tu); else tu.remove();
+  /* Consommation dessinée avant le tableau : on la remet juste dessous. */
+  const conso = document.getElementById('conso-stock');
+  if (conso && conso.parentNode === bloc.parentNode && conso.previousSibling !== bloc) bloc.after(conso);
+  if (!jour.children.length) return jour.remove();
+  jour.insertAdjacentHTML('afterbegin', '<p class="tdb-v-sec">En boutique aujourd’hui</p>');
+}
+
 /* Après un changement de semaine : seuls les boutons du calendrier redessiné. */
 function tdbBrancherCal(bloc, d) {
   const c = bloc.querySelector('#tdb-cal');

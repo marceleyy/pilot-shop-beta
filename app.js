@@ -328,10 +328,35 @@
       (signature nouvelle, correction connue dans <moment>_corrections). La copie
       lue avant la correction porte encore la signature corrigée : écrite
       pendant la correction, elle remettait 150 € et l'ancienne signature
-      jusqu'à ce que le manager revalide. */
+      jusqu'à ce que le manager revalide.
+      Une validation faite sans connaître la signature en base (écran ouvert
+      avant, iPad hors ligne, validation arrivée pendant la relecture) passe
+      toujours : c'est la dernière. Mais la signature remplacée et ses montants
+      vont dans <moment>_corrections, marqués « inconnue », au lieu de
+      disparaître (vérifié : Lucas valide 150 €, Marie, écran resté ouvert,
+      valide 155 €, et plus rien ne disait que Lucas avait compté). Et les
+      corrections de la base s'ajoutent à celles de la copie qui passe : sa
+      liste, plus ancienne, les remplaçait.
+      Pendant une correction, en revanche, une validation qui ne la connaît pas
+      ne passe pas (voir plus haut) : elle va elle aussi dans
+      <moment>_corrections, marquée « inconnue » et « refusee », au lieu de
+      disparaître. Sans cette trace, elle revenait (vérifié : Lucas, hors
+      ligne, valide 160 € ; Marie corrige 150 → 155 et revalide ; la copie
+      locale de Lucas, que le rejeu ne réécrit pas, repartait avec sa saisie
+      du soir et, dejaCorrigee ne la reconnaissant pas, ses 160 € remplaçaient
+      la correction de Marie). */
    const CHAMPS_CAISSE_SOIR = ['ecart', 'ecartCB', 'ecartEsp', 'par'];
+   /* Montants d'un comptage, comme instantane() dans V.caisse : ce que l'on
+      archive d'une signature remplacée ou refusée. Toutes les clés m_… y
+      mettaient aussi m_ecartSignale, un objet, enregistré « [object Object] ». */
+   const CHAMPS_COMPTAGE = { m:['m_fond', 'm_com'], s:['s_cb', 's_esp', 's_tpe', 's_retrait', 's_fond', 's_com'] };
    function garderComptagesValides(out, distant, local) {
      const a = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+     const montants = (mom, o) => {
+       const v = {};
+       CHAMPS_COMPTAGE[mom].forEach(k => { if (a(o, k)) v[k] = o[k] == null ? '' : String(o[k]); });
+       return v;
+     };
      const dejaCorrigee = (mom, sig) => Array.isArray(distant[mom + '_corrections']) &&
        distant[mom + '_corrections'].some(c => c && c.at && c.at === sig.at);
      const auCourant = mom => {
@@ -349,15 +374,34 @@
          local[mom + '_corrections'].some(c => c && c.at && c.at === av.at);
        return !!(sl && sl.at !== av.at && connue && !dejaCorrigee(mom, sl));   // sa revalidation
      };
+     const garderTrace = (mom, valide) => {
+       const l = Array.isArray(local[mom + '_corrections']) ? local[mom + '_corrections'] : [];
+       const d = Array.isArray(distant[mom + '_corrections']) ? distant[mom + '_corrections'] : [];
+       const tout = l.concat(d.filter(x => x && !l.some(c => c && c.at === x.at && c.le === x.le)));
+       const sig = distant[mom + '_valide'], sl = local[mom + '_valide'];
+       if (valide && sl && sl.at !== sig.at && !tout.some(c => c && c.at === sig.at)) {
+         tout.push({ par:sig.par || null, id:sig.id || null, at:sig.at || null, valeurs:montants(mom, distant),
+                     corrigePar:sl.par || null, le:sl.at || null, inconnue:true });
+       }
+       if (tout.length) out[mom + '_corrections'] = tout;
+     };
      ['m', 's'].forEach(mom => {
        const enCorrection = !distant[mom + '_valide'] &&
          !!(distant[mom + '_avant'] && distant[mom + '_avant'].at);
        if (!distant[mom + '_valide'] && !enCorrection) return;
-       if (enCorrection ? auCourantCorrection(mom) : auCourant(mom)) return;
+       if (enCorrection ? auCourantCorrection(mom) : auCourant(mom)) return garderTrace(mom, !enCorrection);
        Object.keys(local).forEach(k => {
          if (k.indexOf(mom + '_') !== 0 && !(mom === 's' && CHAMPS_CAISSE_SOIR.indexOf(k) >= 0)) return;
          if (a(distant, k)) out[k] = distant[k]; else delete out[k];
        });
+       /* Validation refusée pendant une correction, sans rien en savoir : archivée
+          (une seule fois : rejouée, elle est déjà dans la liste de la base). */
+       const sl = local[mom + '_valide'], av = distant[mom + '_avant'];
+       const liste = Array.isArray(out[mom + '_corrections']) ? out[mom + '_corrections'] : [];
+       if (enCorrection && sl && sl.at && sl.at !== av.at && !liste.some(c => c && c.at === sl.at)) {
+         out[mom + '_corrections'] = liste.concat([{ par:sl.par || null, id:sl.id || null, at:sl.at,
+           valeurs:montants(mom, local), corrigePar:null, le:null, inconnue:true, refusee:true }]);
+       }
      });
    }
 
@@ -1307,8 +1351,11 @@
    const pastilleLien = (cls, txt, go, moment) =>
      '<button type="button" class="pill lien ' + cls + '" data-go="' + go + '"' +
      (moment ? ' data-moment="' + moment + '"' : '') + '>' + esc(txt) + '</button>';
-   const avatar = (e, cls) =>
-     '<span class="' + (cls || 'av') + '" style="background:' + esc(e.couleur) + '">' + esc(e.initiales) + '</span>';
+   const avatar = (e, cls) => {
+     const t = teinteAvatar(e);
+     return '<span class="' + (cls || 'av') + ' am" style="background:' + t.fond + ';color:' + t.encre + '">' +
+       esc(e.initiales) + '</span>';
+   };
 
    /* Prénom du premier manager de l'équipe, « le manager » à défaut. Le prénom
       était écrit en dur : une autre boutique, ou un changement de manager,
@@ -1376,7 +1423,7 @@
      STATE._pin = '';
      $('#pin-nom').textContent = e.prenom;
      $('#pin-av').textContent = e.initiales;
-     $('#pin-av').style.background = e.couleur;
+     peindreAvatar($('#pin-av'), e);
      $('#pin-aide').textContent = 'Composez votre code à 4 chiffres';
      $('#login-qui').hidden = true;
      $('#login-pin').hidden = false;
@@ -1748,6 +1795,8 @@ function renderNav() {
    /* Redessiner la vue courante ne doit pas renvoyer l'équipe en haut de page :
      cocher la 18e tâche de la check-liste faisait perdre la position à chaque fois. */
   const memeVue = (STATE.view === id);
+  /* Revenir à la Traçabilité depuis un autre écran : produits en cours. */
+  if (!memeVue) STATE.lotsVue = null;
   const scrollAvant = window.scrollY || document.documentElement.scrollTop || 0;
   /* Changer d'écran ramène au jour en cours. La date restait sinon sur la
      veille consultée dans Nettoyage ou Caisse, et Ma journée, Réassort,
@@ -2226,6 +2275,23 @@ async function purgerLocalAncien() {
      const visibles = liste.filter(w => w && !w.supprime);
    
      $('#page').innerHTML =
+       /* Le cas le plus courant : une glace servie tombée, ratée, refusée. */
+       carte(entete('🍦', 'Glace servie', 'Pot, cornet, crêpe ou dessert : la glace perdue est comptée seule.') +
+         '<div class="chips" id="sc">' + PERTES_SERVIES.map((c, i) =>
+           '<button type="button" class="chip corail' + (i === 0 ? ' on' : '') + '" data-c="' + c.id + '">' +
+           c.icone + ' ' + esc(c.label) + '</button>').join('') + '</div>' +
+         '<div id="st" style="margin-top:14px"></div>' +
+         '<div class="grid g2" style="margin-top:14px">' +
+         '<div class="champ"><label class="f">Nombre</label><input type="number" id="sn" min="1" step="1" value="1"></div>' +
+         '<div class="champ"><label class="f">Glace perdue</label><div class="num" id="sg" style="padding-top:12px">—</div></div></div>' +
+         '<details style="margin-top:14px"><summary class="f">Parfums (facultatif)</summary>' +
+         '<div class="chips" id="sp" style="margin-top:10px">' + PARFUMS.map(p =>
+           '<button type="button" class="chip" data-p="' + esc(p) + '">' + esc(p) + '</button>').join('') + '</div></details>' +
+         '<div style="margin-top:14px"><label class="f">Motif</label><div class="chips" id="sm">' +
+         MOTIFS_PERTE.map(m => '<button type="button" class="chip corail' + (m.id === 'casse' ? ' on' : '') +
+           '" data-m="' + m.id + '">' + esc(m.label) + '</button>').join('') + '</div></div>' +
+         '<button class="btn menthe bloc" id="sa" style="margin-top:18px">Enregistrer la perte</button>', 'corail') +
+
        carte(entete('🎙️', 'Dicter la perte', SPEECH
            ? 'Appuyez, parlez normalement : « J’ai jeté 2 bacs de vanille ».'
            : 'La dictée n’est pas disponible sur ce navigateur. Utilisez la saisie ci-dessous.') +
@@ -2257,13 +2323,107 @@ async function purgerLocalAncien() {
            (w.motif === 'inventaire' ? { label:'Écart d’inventaire' } : MOTIFS_PERTE[0]);
          return carte('<div class="rang">' +
            '<div style="flex:1"><b>' + esc(w.produit) + '</b>' +
-           '<div class="mini">' + w.nombre + ' × · ' + (w.litrage ? n1(w.litrage) + ' L · ' : '') +
+           '<div class="mini">' + w.nombre + ' × · ' +
+           (w.servi ? num(w.servi.grammes) * num(w.nombre || 1) + ' g · ' : w.litrage ? n1(w.litrage) + ' L · ' : '') +
            esc(w.par) + ' · ' + heure(w.at) + '</div></div>' +
            pastille('bad', m.label) +
            '<button class="btn fantome sm" data-del="' + esc(w.id || ('@' + liste.indexOf(w))) + '">Retirer</button></div>');
        }).join('') + '</div>' : vide('🗑️', 'Aucune perte déclarée aujourd’hui.'));
    
      if ($('#ph')) $('#ph').onclick = () => { V.histo._t = 'pertes'; rendre('histo'); };
+
+     /* --- Glace servie : contenant, taille (boules), nombre, parfums. --- */
+     const sv = { c:PERTES_SERVIES[0], t:null, motif:'casse', parfums:[] };
+     const svGrammes = () => sv.c.tailles ? (sv.t ? sv.t.g : 0) : Math.max(0, Math.round(num(($('#sgr') || {}).value)));
+     const svMaj = () => {
+       const n = num($('#sn').value);
+       const g = svGrammes() * (n > 0 ? n : 0);
+       $('#sg').textContent = g > 0 ? g + ' g · ' + n1(g / 1000 / FOURNISSEUR.poidsMoyenLitre) + ' L' : '—';
+     };
+     const svTailles = () => {
+       sv.t = sv.c.tailles ? sv.c.tailles[Math.min(2, sv.c.tailles.length - 1)] : null;
+       $('#st').innerHTML = sv.c.tailles
+         ? '<label class="f">Taille</label><div class="chips" id="stc">' + sv.c.tailles.map(t =>
+             '<button type="button" class="chip corail' + (t === sv.t ? ' on' : '') + '" data-t="' + t.id + '">' +
+             t.boules + ' boule' + (t.boules > 1 ? 's' : '') + ' · ' + esc(t.label) + '</button>').join('') + '</div>'
+         : '<div class="grid g2"><div class="champ"><label class="f">Dessert</label>' +
+             '<input type="text" id="sdn" placeholder="Ex. Entremets, coupe, brioche"></div>' +
+             '<div class="champ"><label class="f">Glace dedans (g)</label>' +
+             '<input type="number" id="sgr" min="0" step="10" value="' + sv.c.defautG + '"></div></div>';
+       $$('#stc [data-t]').forEach(b => b.onclick = () => {
+         $$('#stc .chip').forEach(x => x.classList.remove('on'));
+         b.classList.add('on'); sv.t = sv.c.tailles.filter(t => t.id === b.dataset.t)[0]; svMaj();
+       });
+       if ($('#sgr')) $('#sgr').oninput = svMaj;
+       svMaj();
+     };
+     $$('#sc [data-c]').forEach(b => b.onclick = () => {
+       $$('#sc .chip').forEach(x => x.classList.remove('on'));
+       b.classList.add('on'); sv.c = PERTES_SERVIES.filter(c => c.id === b.dataset.c)[0]; svTailles();
+     });
+     $$('#sp [data-p]').forEach(b => b.onclick = () => {
+       const p = b.dataset.p, i = sv.parfums.indexOf(p);
+       if (i >= 0) sv.parfums.splice(i, 1); else sv.parfums.push(p);
+       b.classList.toggle('on', i < 0);
+     });
+     $$('#sm [data-m]').forEach(b => b.onclick = () => {
+       $$('#sm .chip').forEach(x => x.classList.remove('on'));
+       b.classList.add('on'); sv.motif = b.dataset.m;
+     });
+     $('#sn').oninput = svMaj;
+     svTailles();
+
+     $('#sa').onclick = async () => {
+       const nombre = num($('#sn').value);
+       if (!(nombre > 0) || nombre !== Math.floor(nombre)) { toast('Indiquez un nombre entier supérieur à 0', 'erreur'); return $('#sn').focus(); }
+       const g = svGrammes();
+       if (!(g > 0)) { toast('Indiquez la glace perdue (en g)', 'erreur'); return ($('#sgr') || $('#sn')).focus(); }
+       /* Faute de frappe (1600 au lieu de 160) : elle fausserait le jeté sans bruit. */
+       if (g * nombre > 1000) return confirmer('Plus de 1 kg de glace ?', nombre + ' × ' + g + ' g = ' + g * nombre +
+         ' g de glace perdue. Vérifiez le grammage avant d’enregistrer.', 'Enregistrer', () => svEnregistrer(nombre, g));
+       return svEnregistrer(nombre, g);
+     };
+     const svEnregistrer = async (nombre, g) => {
+       /* Double appui sur Enregistrer : la perte était enregistrée deux fois. */
+       if (svEnregistrer.enCours) return;
+       svEnregistrer.enCours = true;
+       $('#sa').disabled = true;
+       let rec = null, ecrit = false;
+       try {
+       const nomDessert = $('#sdn') ? $('#sdn').value.trim() : '';
+       const produit = (sv.t
+         ? sv.c.label + ' ' + sv.t.label.toLowerCase() + ' (' + sv.t.boules + ' boule' + (sv.t.boules > 1 ? 's' : '') + ')'
+         : (nomDessert || sv.c.label) + ' (' + g + ' g de glace)') +
+         (sv.parfums.length ? ' · ' + sv.parfums.join(', ') : '');
+       /* Litrage PAR UNITÉ, comme la saisie manuelle (parUnite) : les grammes
+          sont ramenés en litres au poids moyen du litre, celui qui convertit
+          ensuite le jeté en kg dans l'écart (cumulerPertesMois). */
+       const litrage = +(g / 1000 / FOURNISSEUR.poidsMoyenLitre).toFixed(4);
+       rec = { id:uid(), produit:produit, nombre:nombre, litrage:litrage, parUnite:true,
+                    servi:{ contenant:sv.c.id, taille:sv.t ? sv.t.id : null, boules:sv.t ? sv.t.boules : null,
+                            grammes:g, parfums:sv.parfums.slice() },
+                    motif:sv.motif, par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() };
+       liste.push(rec);
+       await DB.set('pertes:' + j, liste);
+       ecrit = true;
+       await cumulerPertesMois(j);
+       await feed('warn', STATE.user.prenom + ' a jeté ' + nombre + ' × ' + produit +
+         ' (' + g * nombre + ' g)');
+       toast('Perte enregistrée');
+       rendre('pertes');
+       } catch (e) {
+         /* Écriture ratée : on retire la ligne, sinon un nouvel essai l'ajouterait
+            une seconde fois. Écrite mais suite ratée (journal) : elle est au registre. */
+         if (!ecrit) {
+           if (rec && liste.indexOf(rec) >= 0) liste.splice(liste.indexOf(rec), 1);
+           toast('Perte non enregistrée, réessayez', 'erreur');
+           /* Verrou relâché seulement sur échec : après succès, la page est
+              redessinée (rendre, non attendu) et l'ancien bouton reste bloqué. */
+           svEnregistrer.enCours = false;
+           if ($('#sa')) $('#sa').disabled = false;
+         } else { toast('Perte enregistrée'); rendre('pertes'); }
+       }
+     };
 
      let motif = MOTIFS_PERTE[0].id;
      $$('#pm [data-m]').forEach(b => b.onclick = () => {
@@ -2343,7 +2503,8 @@ async function purgerLocalAncien() {
          /* La création d'une perte est journalisée ; son retrait ne l'était pas :
             une trace pouvait disparaître sans laisser de ligne (DON-06). */
          if (w) feed('warn', STATE.user.prenom + ' a retiré une perte : ' + w.produit + ' (' +
-           w.nombre + ' ×' + (w.litrage ? ', ' + n1(litresPerte(w)) + ' L' : '') + ', déclarée par ' +
+           w.nombre + ' ×' + (w.servi ? ', ' + num(w.servi.grammes) * num(w.nombre || 1) + ' g'
+             : w.litrage ? ', ' + n1(litresPerte(w)) + ' L' : '') + ', déclarée par ' +
            (w.par || '?') + (w.at ? ' à ' + heure(w.at) : '') + ')');
          await feedEcrit();
          rendre('pertes');
@@ -2725,17 +2886,9 @@ async function purgerLocalAncien() {
    
      $$('[data-f]').forEach(b => b.onclick = () => {
        const f = FICHES.filter(x => x.id === b.dataset.f)[0];
-       showSheet(
-         '<h2 id="sheet-titre">' + esc(f.titre) + '</h2>' +
-         '<p class="sub">' + esc(f.resume) + '</p>' +
-         '<div class="stack">' + f.etapes.map((s, i) =>
-           '<div class="tache"><span class="box" style="border:0;background:var(--ciel-l);color:var(--ciel-d)">' +
-           (i + 1) + '</span><span class="tx"><span class="tn">' + esc(s) + '</span></span></div>').join('') + '</div>' +
-         '<div class="alerte warn" style="margin-top:16px"><span class="ai">•</span>' +
-         '<div><b>Sécurité</b><p>' + esc(f.securite) + '</p></div></div>' +
-         '<div class="alerte info" style="margin-top:10px"><span class="ai">⏱️</span>' +
-         '<div><b>Validité</b><p>' + esc(f.validite) + '</p></div></div>' +
-         '<div class="actions"><button class="btn clair" data-fermer>Fermer</button></div>');
+       /* Mise en forme commune avec la loupe (savoir.js) : résumé, étapes
+          numérotées, sections, quantités en gras, alertes en couleur. */
+       if (f) montrerFiche(f);
      });
    };
    
@@ -3048,7 +3201,7 @@ function vueAutorisee(id) {
   const role = STATE.user && STATE.user.role;
   if (!role || role === 'manager') return true;
   /* Ouverts depuis Réglages, hors menu : réservés au manager. */
-  if (['parametres', 'catalogue'].indexOf(id) >= 0) return false;
+  if (['parametres', 'catalogue', 'cklistes'].indexOf(id) >= 0) return false;
   const de = r => (TABS[r] || []).map(t => t.id).concat(MENU_PLUS[r] || []);
   return de('manager').indexOf(id) < 0 || de(role).indexOf(id) >= 0;
 }
@@ -3487,7 +3640,7 @@ function majBoutonCompte() {
   if (!bc || !STATE.user) return bc;
   const ini = STATE.user.initiales || '';
   bc.textContent = ini;
-  bc.style.background = STATE.user.couleur || '#5A463A';
+  peindreAvatar(bc, STATE.user);
   bc.setAttribute('aria-label', (ini ? ini + ', ' : '') + 'compte de ' + STATE.user.prenom);
   return bc;
 }
@@ -3562,8 +3715,58 @@ async function securiteActive() {
    lancement d'un site, ou après une remise à zéro. Plutôt qu'un écran vide sans
    explication, on permet de créer l'équipe sur place.
    -------------------------------------------------------------------------- */
-/* Couleurs d'avatar, partagées avec l'ajout d'une personne (V.equipe). */
-const COULEURS_EQUIPE = ['#7FA6A0','#C4907A','#9AA87F','#8FB4CE','#0F2027','#C9A227'];
+/* Couleurs d'avatar, partagées avec l'ajout d'une personne (V.equipe).
+   Charte Amorino (Brand Book et guidelines réseaux, nov. 2026) : marrons,
+   pistacchio, et leurs déclinaisons plus claires ou plus foncées, assez
+   soutenues pour se détacher du fond beige. */
+const COULEURS_EQUIPE = ['#A7A37C','#BA965D','#5B3718','#BDB994','#CFB27E','#6B6845','#9B815D'];
+/* Anciennes couleurs (bleu, terracotta…) déjà enregistrées dans les fiches, et
+   teintes trop pâles d'un premier essai de la charte. On ne réécrit rien en
+   base : chacune est traduite à l'affichage par une table fixe (et non par
+   rang, qui changerait à chaque retouche de la palette), vers des teintes
+   toutes différentes pour que deux personnes restent distinctes. */
+const COULEURS_EQUIPE_TRADUITES = {
+  '#7FA6A0':'#A7A37C', '#C4907A':'#BA965D', '#9AA87F':'#6B6845',
+  '#8FB4CE':'#9B815D', '#0F2027':'#5B3718', '#C9A227':'#CFB27E',
+  '#D6D3BE':'#BDB994', '#F2E9DB':'#8C6B3E', '#E6D3B3':'#B39B72'
+};
+
+/* Fond et encre d'un avatar. Une couleur inconnue reçoit une teinte de la
+   charte tirée de l'identifiant (toujours la même pour la même personne). */
+function teinteAvatar(e) {
+  const c = String((e && e.couleur) || '').toUpperCase();
+  let fond;
+  if (COULEURS_EQUIPE.indexOf(c) >= 0) fond = c;
+  else if (COULEURS_EQUIPE_TRADUITES[c]) fond = COULEURS_EQUIPE_TRADUITES[c];
+  else {
+    const cle = String((e && (e.id || e.prenom)) || c);
+    let h = 0;
+    for (let i = 0; i < cle.length; i++) h = (h * 31 + cle.charCodeAt(i)) >>> 0;
+    fond = COULEURS_EQUIPE[h % COULEURS_EQUIPE.length];
+  }
+  /* Pastel et marrons moyens : encre presque noire ; foncé : encre crème
+     (contraste ≥ 4,5:1 pour des initiales en 14 px). */
+  const v = [1, 3, 5].map(i => parseInt(fond.substr(i, 2), 16) / 255)
+    .map(x => x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
+  const lum = .2126 * v[0] + .7152 * v[1] + .0722 * v[2];
+  return { fond:fond, encre: lum > .18 ? '#2A170A' : '#FBF6EE' };
+}
+
+/* Teinte pour une nouvelle personne : la première que personne n'a encore. */
+function couleurLibre(liste) {
+  const prises = liste.map(x => teinteAvatar(x).fond);
+  return COULEURS_EQUIPE.filter(c => prises.indexOf(c) < 0)[0] ||
+         COULEURS_EQUIPE[liste.length % COULEURS_EQUIPE.length];
+}
+
+/* Pose les couleurs de la charte sur un avatar déjà dans la page. */
+function peindreAvatar(el, e) {
+  if (!el) return;
+  const t = teinteAvatar(e);
+  el.style.background = t.fond;
+  el.style.color = t.encre;
+  el.classList.add('am');
+}
 
 function ecranAmorcage() {
   if (document.getElementById('amorcage')) return;
@@ -4353,16 +4556,22 @@ function ouvrirPremierePeriode() {
          pastilleLien(e.caisse ? 'ok' : 'n', e.caisse ? 'Caisse faite' : 'Caisse ouverte', 'caisse') + '</div>'), 'solide') + '</div>' +
    
        carte(entete('📅', libellePeriode(per), 'Fenêtre de calcul en cours.') +
-         '<div class="grid g4">' +
+         '<div class="grid g4" id="ctl-kpi-per">' +
          kpi('Écart caisse', eur(cumulCaisse), Math.abs(cumulCaisse) > SEUILS.caisseCumulEur ? 'bad' : 'ok', 'Cumulé sur la période') +
          kpi('Jours couverts', jours.length, '', 'Depuis le ' + fmtDC(per.debut)) +
-         kpi('Ruptures', ruptures.length, ruptures.length ? 'bad' : 'ok', 'Non traitées') +
-         kpi('Périmés', perimes, perimes ? 'bad' : 'ok', 'En vitrine ou réserve') + '</div>', 'plat') +
+         /* Doublons des compteurs du tableau de bord : retirés par tdbRanger. */
+         kpi('Ruptures', ruptures.length, ruptures.length ? 'bad' : 'ok', 'Non traitées').replace('<div', '<div data-doublon="ruptures" data-n="' + ruptures.length + '"') +
+         kpi('Périmés', perimes, perimes ? 'bad' : 'ok', 'En vitrine ou réserve').replace('<div', '<div data-doublon="perimes" data-n="' + perimes + '"') + '</div>', 'plat') +
        /* Rempli par preaudit.js : conformité des registres et tâches de la semaine. */
        '<div id="ctl-conformite"></div>' +
    
+       /* #ctl-alertes : le tableau de bord (tableau.js) range ce bloc chez lui et
+          retire les alertes marquées data-doublon, qu'il montre déjà (tâches,
+          ruptures). Les produits dépassés restent : eux seuls les nomment. */
+       '<div id="ctl-alertes">' +
        (A.length ? '<div class="entete"><h3>Alertes</h3></div><div class="stack">' + A.map(a =>
-         '<div class="alerte ' + a[0] + '"><span class="ai">' + (a[0] === 'bad' ? '▲' : '●') + '</span>' +
+         '<div class="alerte ' + a[0] + '"' + (a[3] === 'taches' ? ' data-doublon="taches"' : a[3] === '#urgences' ? ' data-doublon="ruptures"' : '') +
+         '><span class="ai">' + (a[0] === 'bad' ? '▲' : '●') + '</span>' +
          '<div><b>' + esc(a[1]) + '</b><p>' + esc(a[2]) + '</p></div>' +
          '<span class="go"><button class="btn clair sm" ' + (a[3].charAt(0) === '#'
            ? 'data-ancre="' + a[3].slice(1) + '"' : 'data-go="' + a[3] + '"') +
@@ -4370,6 +4579,7 @@ function ouvrirPremierePeriode() {
            '>Ouvrir</button></span></div>').join('') + '</div>'
          : carte('<div class="alerte ok"><span class="ai">•</span><div><b>Rien à signaler</b>' +
            '<p>Aucune alerte sur la caisse, les frigos, le nettoyage et les stocks.</p></div></div>', 'plat')) +
+       '</div>' +
    
        (ruptures.length ? '<div class="entete" id="urgences" style="scroll-margin-top:90px"><h3>Urgences</h3>' +
          '<button class="btn fantome sm pousse" id="tout-traite">Tout marquer traité</button></div>' +
@@ -4460,17 +4670,39 @@ function ouvrirPremierePeriode() {
    /* Mois précédent d'une clé « AAAA-MM ». */
    const moisPrecedent = m => isoOf(new Date(+String(m).slice(0, 4), +String(m).slice(5, 7) - 2, 15)).slice(0, 7);
 
-   async function calculFIFO(mois) {
+   /* Familles gardées au −20 (CONGELES_DEFAUT, config.js) : pas de durée
+      après ouverture. Lu à chaque calcul ; synchrone ensuite. */
+   let _congeles = new Set(CONGELES_DEFAUT);
+   async function chargerCongeles() {
+     const m = await DB.get('catalogue:congeles', null).catch(() => null);
+     _congeles = new Set(m && Array.isArray(m.familles) ? m.familles : CONGELES_DEFAUT);
+     return _congeles;
+   }
+   /* Famille d'un lot de « lots: » : notée à l'ouverture, sinon déduite de la
+      clé (g_ = glace, a_<règle> = première famille de cette règle). */
+   function familleDeLot(cle, famille) {
+     if (famille) return famille;
+     if (String(cle).indexOf('g_') === 0) return 'glace';
+     const rg = String(cle).slice(2).split('|')[0];
+     const f = FAMILLES_PRODUIT.filter(x => x.dlc === rg)[0];
+     return f ? f.id : null;
+   }
+   const lotSansDLC = (cle, famille) => _congeles.has(familleDeLot(cle, famille));
+
+   async function calculFIFO(mois, nbMois) {
+     await chargerCongeles();
      /* Le mois précédent est lu aussi : un produit ouvert le 30 périme le mois
         suivant, et il disparaissait des produits ouverts — et des alertes — dès le
         1er. Pour une même clé, l'ouverture du mois le plus récent l'emporte,
         comme à l'intérieur d'un mois. On garde le mois d'origine de chaque
-        lot : c'est sous lui qu'on le marque jeté. */
-     const prec = moisPrecedent(mois);
-     const recPrec = await DB.get('lots:' + prec, {});
-     const recMois = await DB.get('lots:' + mois, {});
+        lot : c'est sous lui qu'on le marque jeté.
+        nbMois (2 par défaut) : Traçabilité et Frigo en lisent 4, pour garder un
+        macaron traditionnel (90 j) ou un seau de coulis (60 j) entamé. */
+     const lus = [mois];
+     while (lus.length < Math.max(2, nbMois || 2)) lus.unshift(moisPrecedent(lus[0]));
+     const recs = await Promise.all(lus.map(m => DB.get('lots:' + m, {})));
      const rec = {}, source = {};
-     [[prec, recPrec], [mois, recMois]].forEach(([m, r]) => Object.keys(r || {}).forEach(cle => {
+     lus.map((m, i) => [m, recs[i]]).forEach(([m, r]) => Object.keys(r || {}).forEach(cle => {
        if (!r[cle]) return;
        rec[cle] = r[cle]; source[cle] = m;
      }));
@@ -4493,10 +4725,31 @@ function ouvrirPremierePeriode() {
        const [rg, saveur] = cle.slice(2).split('|');
        const nom = type === 'g' ? cle.slice(2)
                  : (DLC_RULES[rg] || DLC_RULES.defaut).label + (saveur ? ' · ' + saveur : '');
-       const regle = regleDLC(type === 'g' ? nom : (DLC_RULES[rg] || DLC_RULES.defaut).label, type);
+       /* Règle prise dans la clé « a_<règle>|… », comme le registre : la
+          rechercher dans le libellé renvoyait « Crêpes −13 °C » vers la règle
+          crêpe et « Macarons traditionnels 0/+4 °C » vers celle à 90 jours. */
+       const regle = type === 'a' && DLC_RULES[rg] ? rg : regleDLC(nom, type);
+       /* Gardé au −20 : pas de limite après ouverture, jamais orange ni
+          rouge ; il sort de la liste quand il est déclaré fini (Frigo) ou
+          remplacé par une nouvelle ouverture du même produit. */
+       if (lotSansDLC(cle, v.famille)) {
+         /* Nom de la famille plutôt que celui de la règle (« Crêpes −13 °C »). */
+         const fc = FAMILLES_PRODUIT.filter(x => x.id === familleDeLot(cle, v.famille))[0];
+         out.push({ cle:cle, nom:type === 'g' || !fc ? nom : fc.libelle + (saveur ? ' · ' + saveur : ''), type:type, lot:v.lot, ouv:v.ouv, par:v.par,
+                    regle:regle, heures:null, limite:null, limiteH:null, sansDLC:true,
+                    resteH:Infinity, c:'vert', zone:'negatif',
+                    mois:source[cle], famille:v.famille || null, taille:v.taille || null });
+         return;
+       }
        const heures = DLC_RULES[regle].h;
-       const limite = new Date(new Date(v.ouv + 'T08:00:00').getTime() + heures * 3600e3);
+       const limite = limiteDLC(v.ouv, heures);
        const resteH = Math.round((limite - Date.now()) / 3600e3);
+       /* Mois lus en plus des deux habituels : on écarte ce qui a expiré
+          avant le début du mois précédent. Les vieux bacs jamais déclarés
+          finis restent cachés, comme avant ; un macaron (90 j) qui vient
+          d'expirer passe bien en rouge. */
+       if (resteH < 0 && lus.indexOf(source[cle]) < lus.length - 2 &&
+           limite < new Date(lus[lus.length - 2] + '-01T00:00:00')) return;
        const part = resteH / heures;
        const c = resteH < 0 ? 'rouge'
                : resteH <= seuilOrangeHeures(heures) ? 'orange' : 'vert';
@@ -4505,7 +4758,8 @@ function ouvrirPremierePeriode() {
                   resteH:resteH, c:c, zone:DLC_RULES[regle].zone,
                   mois:source[cle], famille:v.famille || null, taille:v.taille || null });
      });
-     return out.sort((a, b) => a.resteH - b.resteH);
+     /* Infinity − Infinity donnerait NaN : égalité explicite. */
+     return out.sort((a, b) => a.resteH === b.resteH ? 0 : a.resteH - b.resteH);
    }
    /* Produits ouverts : même partage que la Traçabilité (articleEstSec). La
       famille marquée lieu ou stock « sec » (chantilly, coulis, toppings) va aux
@@ -4526,7 +4780,9 @@ function ouvrirPremierePeriode() {
         de toute l'application (STATE.jour), qui faisait ensuite saisir les
         relevés au 15 du mois choisi. */
      const mois = STATE.moisFrigo || monthKey(today());
-     const fifo = await calculFIFO(mois);
+     /* 4 mois, comme la Traçabilité : un produit qu'elle montre en cours
+        doit pouvoir être retiré ici. */
+     const fifo = await calculFIFO(mois, 4);
      const r = fifo.filter(f => f.c === 'rouge'), o = fifo.filter(f => f.c === 'orange'), v = fifo.filter(f => f.c === 'vert');
    
      $('#vue-actions').innerHTML = '<input type="month" id="mm" value="' + mois + '" style="width:auto;min-height:42px">';
@@ -4552,11 +4808,14 @@ function ouvrirPremierePeriode() {
            '<div class="stack">' + g[2].map(f =>
              '<div class="fifo ' + f.c + '"><div class="fn"><b>' + esc(f.nom) + '</b>' +
              '<div class="fd">Lot ' + esc(f.lot) + ' · ouvert le ' + fmtDC(f.ouv) +
-             ' par ' + esc(f.par || '—') + ' · ' + Math.round(f.heures / 24 * 10) / 10 + ' j de vie</div></div>' +
-             '<div class="fr"><b>' + resteLisible(f.resteH) + '</b>' +
-             '<span>limite ' + fmtDC(f.limite) + '</span></div>' +
+             ' par ' + esc(f.par || '—') +
+             (f.sansDLC ? ' · congélateur −20 °C' : ' · ' + Math.round(f.heures / 24 * 10) / 10 + ' j de vie') + '</div></div>' +
+             (f.sansDLC ? '<div class="fr"><b>DLC fabricant</b><span>pas de limite d’ouverture</span></div>'
+               : '<div class="fr"><b>' + resteLisible(f.resteH) + '</b>' +
+                 '<span>limite ' + fmtDC(f.limite) + '</span></div>') +
              (f.c === 'rouge' ? '<button class="btn corail sm" data-jeter="' + esc(f.cle) + '">Jeter</button>'
-               : (f.type === 'g' || f.famille === 'glace') ? '<button class="btn clair sm" data-fini="' + esc(f.cle) + '">Bac fini</button>' : '') +
+               : (f.type === 'g' || f.famille === 'glace') ? '<button class="btn clair sm" data-fini="' + esc(f.cle) + '">Bac fini</button>'
+               : f.sansDLC ? '<button class="btn clair sm" data-fini="' + esc(f.cle) + '">Fini</button>' : '') +
              '</div>').join('') + '</div>').join('')
            : '<p class="cs">' + col[2] + '</p>') + '</section>';
        }).join('') + '</div>'
@@ -4589,9 +4848,10 @@ function ouvrirPremierePeriode() {
          await DB.set('lots:' + moisLot, rec);
        }
        await feed(perte ? 'warn' : 'ok', STATE.user.prenom + (perte ? ' a jeté ' + f.nom + ' (DLC dépassée)'
-         : declare ? ' a déclaré fini le bac ' + f.nom + ' (lot ' + f.lot + ')'
+         : declare ? ' a déclaré fini ' + (glace ? 'le bac ' : '') + f.nom + ' (lot ' + f.lot + ')'
          : ' a retiré ' + f.nom + ' (bac fini, non tracé)'));
-       toast(perte ? 'Perte enregistrée' : declare ? 'Bac fini, retiré de la vitrine' : 'Bac retiré, sans perte');
+       toast(perte ? 'Perte enregistrée' : declare ? (glace ? 'Bac fini, retiré de la vitrine' : 'Produit fini, retiré des produits ouverts')
+         : 'Bac retiré, sans perte');
        rendre('frigo');
      };
      /* Bac de glace terminé avant sa date limite : il sort de la vitrine
@@ -4599,6 +4859,10 @@ function ouvrirPremierePeriode() {
      $$('[data-fini]').forEach(b => b.onclick = () => {
        const f = fifo.filter(x => x.cle === b.dataset.fini)[0];
        if (!f) return;
+       if (f.sansDLC && !(f.type === 'g' || f.famille === 'glace')) {
+         return confirmer(f.nom + ' fini ?',
+           'Le lot ' + f.lot + ' sort des produits ouverts, sans perte.', 'Fini', () => retirerLot(f, false, true));
+       }
        confirmer('Bac ' + f.nom + ' fini ?',
          'Le lot ' + f.lot + ' sort de la vitrine, sans perte.', 'Bac fini', () => retirerLot(f, false, true));
      });
@@ -4805,13 +5069,17 @@ function ouvrirPremierePeriode() {
    
        (rec.valide ? '' : '<button class="btn menthe bloc xl" id="vs" style="margin-top:16px">Valider l’inventaire sec</button>');
    
-     const collecte = () => $$('[data-s]').forEach(i => {
+     const lireChamp = i => {
        const a = i.dataset.s.split('.');
        if (!rec.l[a[0]]) rec.l[a[0]] = {};
        rec.l[a[0]][a[1]] = i.value;
-     });
-     const save = debounce(() => { collecte(); DB.set(cle, rec); }, 400);
-     $$('[data-s]').forEach(i => i.oninput = save);
+     };
+     const collecte = () => $$('[data-s]').forEach(lireChamp);
+     /* La saisie entre dans rec à chaque frappe ; seule l'écriture est différée.
+        Relus 400 ms plus tard, les champs avaient quitté l'écran si l'on venait
+        de passer à l'onglet Glace : la dernière quantité tapée était perdue. */
+     const save = debounce(() => DB.set(cle, rec), 400);
+     $$('[data-s]').forEach(i => i.oninput = () => { lireChamp(i); save(); });
    
      const ro = $('#ro');
      /* Même confirmation que « Rouvrir » de l'onglet Glace : rouvrir rend les
@@ -5320,10 +5588,28 @@ async function voirPeriodeClose(p) {
     '<p class="sub">Clôturée par ' + esc(p.par || '?') + ' le ' + fmtD(p.jour) + (p.anticipee ? ' · anticipée' : '') +
       (p.modifieePar ? ' · modifiée par ' + esc(p.modifieePar) : '') + '</p>' +
     (p.motif ? '<p class="mini"><b>Motif</b> : ' + esc(p.motif) + '</p>' : '') +
-    '<div class="dense" style="margin-top:12px"><div class="dense-h"><span class="c1">Calcul</span><span class="c w">kg</span></div>' +
-      '<div class="dl"><span class="c1">Stock de départ</span><span class="c w num">' + n1(c0.debutKg) + '</span></div>' +
-      '<div class="dl"><span class="c1">Ventes importées</span><span class="c w num">' + n1(c0.vendu) + '</span></div>' +
-      '<div class="dl"><span class="c1">Stock de fin compté</span><span class="c w num">' + n1(c0.finKg) + '</span></div></div>' +
+    /* Détail complet de la période (demande du 13/12/2026) : chaque terme
+       du calcul, le résultat et son coût, recalculés avec les données du jour
+       (mêmes règles que calculEcart). */
+    (() => {
+      const nbBl = (e.bl || []).length;
+      const st = c0.incoherent ? { c:'bad', t:'Incohérent' } : !c0.invValide ? { c:'n', t:'Écart non calculable' } : etatEcart(c0.pct);
+      const ligne = (lib, v, det, cls) => '<div class="dl"' + (cls ? ' style="font-weight:650"' : '') + '><span class="c1">' + lib +
+        (det ? '<small style="display:block;font-weight:400;color:var(--noisette)">' + det + '</small>' : '') +
+        '</span><span class="c w num">' + v + '</span></div>';
+      const sg = x => Math.abs(x) < 0.05 ? '' : x > 0 ? '+' : '−';
+      return '<div class="dense" style="margin-top:12px"><div class="dense-h"><span class="c1">Calcul de l’écart</span><span class="c w">kg</span></div>' +
+        ligne('Stock de départ', n1(c0.debutKg)) +
+        ligne('+ Achats', n1(c0.achats), n1(num(e.litrageBL)) + ' L · ' + nbBl + ' ' + accord(nbBl, 'bon scanné', 'bons scannés')) +
+        ligne('− Poids jeté', n1(c0.jete)) +
+        ligne('− Ventes importées', n1(c0.vendu), e.venteSource ? esc(e.venteSource) : 'Aucun import') +
+        ligne('= Stock théorique', n1(c0.theo), '', true) +
+        ligne('Stock de fin compté', n1(c0.finKg), c0.invValide ? 'Inventaire validé' : 'Inventaire manquant') +
+        ligne('Écart', sg(c0.ecart) + n1(Math.abs(c0.ecart)), c0.incoherent ? '' : pctEcartTxt(c0.pct) + ' · ' +
+          eur(Math.abs(c0.ecart) < 0.05 ? 0 : Math.abs(c0.valeur)) + ' à ' + eur(FOURNISSEUR.prixMoyenKg) + '/kg', true) +
+        '</div>' +
+        '<div style="margin-top:8px">' + pastille(p.sansEcart ? 'n' : st.c, p.sansEcart ? 'Enregistrée sans écart' : st.t) + '</div>';
+    })() +
     (c0.invValide ? '' : '<div class="alerte warn" style="margin-top:10px"><span class="ai">●</span><div><b>Pas d’inventaire de fin</b>' +
       '<p>Le stock de fin de cette période est inconnu : un écart calculé serait faux.</p></div></div>') +
     '<div class="grid g2" style="margin-top:14px">' +
@@ -5717,7 +6003,8 @@ function modifierPeriode(per) {
            if (!inv) { totPertes.n++; totPertes.l += litresJetes(w); }
            else totPertes.inv += l;
            lignes.push([fmtD(j) + ' · ' + (w.produit || 'produit ?'),
-                        (num(w.nombre) || 1) + ' ×' + (l ? ' · ' + n1(l) + ' L' : ''), m.label, w.par || '—', inv ? 'n' : 'warn']);
+                        (num(w.nombre) || 1) + ' ×' + (w.servi ? ' · ' + num(w.servi.grammes) * (num(w.nombre) || 1) + ' g'
+                          : l ? ' · ' + n1(l) + ' L' : ''), m.label, w.par || '—', inv ? 'n' : 'warn']);
          });
        }
        else if (onglet === 'pointage') {
@@ -5843,28 +6130,144 @@ function modifierPeriode(per) {
    
    function ouvrirBouclier() {
      showSheet(
-       '<h2 id="sheet-titre">Registre pour un contrôle sanitaire</h2>' +
+       '<h2 id="sheet-titre">Registre de traçabilité</h2>' +
        '<p class="sub">Le document compile les relevés de température, le nettoyage et les lots ouverts, ' +
        'avec les noms et les heures de saisie.</p>' +
        '<div class="chips" id="bp">' +
        [[7, '7 jours'], [30, '30 jours'], [90, '3 mois']].map((x, i) =>
          '<button type="button" class="chip' + (i === 1 ? ' on' : '') + '" data-p="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+       /* Dates libres : les raccourcis ci-dessus remplissent ces deux champs. */
+       '<div class="grid g2" style="margin-top:12px">' +
+       '<div class="champ"><label class="f" for="bp-du">Du</label><input type="date" id="bp-du" value="' + addD(today(), -29) + '" max="' + today() + '"></div>' +
+       '<div class="champ" style="margin-top:0"><label class="f" for="bp-au">Au</label><input type="date" id="bp-au" value="' + today() + '" max="' + today() + '"></div></div>' +
        '<div class="alerte info" style="margin-top:16px"><span class="ai">•</span><div><b>Enregistrer en PDF</b>' +
        '<p>Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » comme destination.</p></div></div>' +
        '<div class="actions"><button class="btn clair" data-fermer>Annuler</button>' +
        '<button class="btn ciel" id="bg">Générer</button></div>');
    
-     let jours = 30;
      $$('#bp [data-p]').forEach(b => b.onclick = () => {
        $$('#bp .chip').forEach(x => x.classList.remove('on'));
-       b.classList.add('on'); jours = +b.dataset.p;
+       b.classList.add('on');
+       $('#bp-au').value = today(); $('#bp-du').value = addD(today(), -(+b.dataset.p - 1));
      });
-     $('#bg').onclick = async () => { closeSheet(); toast('Préparation du registre…'); await genererRegistre(jours); };
+     /* Une date changée à la main : plus aucun raccourci n'est actif. */
+     ['#bp-du', '#bp-au'].forEach(id => { $(id).oninput = $(id).onchange = () => $$('#bp .chip').forEach(x => x.classList.remove('on')); });
+     $('#bg').onclick = async () => {
+       const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
+       const du = $('#bp-du').value, au = $('#bp-au').value;
+       if (!ok(du) || !ok(au)) return toast('Choisissez les deux dates', 'erreur');
+       if (du > au) return toast('La date de début est après la date de fin', 'erreur');
+       if (au > today()) return toast('La date de fin ne peut pas être dans le futur', 'erreur');
+       if (joursEntre(du, au).length > 366) return toast('Une année au plus par registre', 'erreur');
+       closeSheet(); toast('Préparation du registre…'); await genererRegistre(du, au);
+     };
    }
    
-   async function genererRegistre(jours) {
-     const fin = today(), debut = addD(fin, -(jours - 1));
+   /* Lots ouverts du registre imprimé : une ligne par bac (clé + lot + date
+      d'ouverture), lue directement dans « lots:<mois> ». calculFIFO, appelé
+      pour chaque mois, relit aussi le mois précédent : un lot sortait deux
+      fois. Le contrôleur veut savoir quand le bac a été RETIRÉ, pas sa date
+      limite théorique :
+      - marqué fini ou jeté : date de retrait = date de la marque ;
+      - retiré sans date (régularisation, « retraitNonSaisi ») : dit tel quel ;
+      - non marqué mais remplacé par un bac du même produit ouvert plus tard :
+        « retrait non scanné », retiré au plus tard à l'ouverture du suivant ;
+      - sinon : en cours d'utilisation, ou DLC dépassée si c'est le cas.
+      Durée : jours calendaires, jour d'ouverture compris. */
+   async function lotsRegistre(moisReg, debut, fin) {
+     /* Dates au format JJ/MM/AAAA, comme le reste du registre imprimé. */
+     const fmtD = d => String(d).split('-').reverse().join('/');
+     /* Jusqu'au mois en cours : sur une période passée, le bac qui a remplacé
+        un lot peut avoir été ouvert après la date de fin choisie. */
+     const moisLus = [moisPrecedent(moisReg[0])];
+     for (let m = moisReg[0]; m <= monthKey(today()); m = monthKey(addD(m + '-28', 7))) moisLus.push(m);
+     const recs = await Promise.all(moisLus.map(m => DB.get('lots:' + m, {})));
+     const bacs = [], vus = {};
+     moisLus.forEach((m, i) => Object.keys(recs[i] || {}).forEach(cle => {
+       const v = recs[i][cle];
+       if (!v || !v.lot || !v.ouv) return;
+       const id = cle + '|' + v.lot + '|' + v.ouv;
+       if (vus[id]) { if (!vus[id].v.jete && v.jete) vus[id].v = v; return; }
+       bacs.push(vus[id] = { cle: cle, v: v });
+     }));
+     /* Ancienne entrée « a_<règle> » sans saveur, remplacée par une ouverture
+        plus récente « a_<règle>|<saveur> » : écartée, comme dans calculFIFO. */
+     const actifs = bacs.filter(b => !(b.cle.indexOf('a_') === 0 && b.cle.indexOf('|') < 0 &&
+       bacs.some(x => x.cle.indexOf(b.cle + '|') === 0 && String(x.v.at || '') >= String(b.v.at || ''))));
+     const nomDe = cle => {
+       if (cle.indexOf('g_') === 0) return cle.slice(2);
+       const [rg, saveur] = cle.slice(2).split('|');
+       return (DLC_RULES[rg] || DLC_RULES.defaut).label + (saveur ? ' · ' + saveur : '');
+     };
+     await chargerCongeles();
+     const out = [], regles = {};
+     let congel = false;
+     /* Fin de période : l'heure d'édition si la période finit aujourd'hui. */
+     const finMs = Math.min(Date.now(), new Date(fin + 'T23:59:59').getTime());
+     actifs.forEach(b => {
+       const v = b.v, type = b.cle.slice(0, 1);
+       let nom = nomDe(b.cle);
+       /* Règle prise dans la clé « a_<règle>|… » : chercher dans le nom avec
+          la saveur donnait « Toppings · Caramel cookie » → règle cookie. */
+       const rg = b.cle.slice(2).split('|')[0];
+       const regle = type === 'a' && DLC_RULES[rg] ? rg : regleDLC(nom, type);
+       /* Gardé au −20 (réglage de la boutique) : pas de limite d'ouverture. */
+       const sansDLC = lotSansDLC(b.cle, v.famille);
+       const fc = sansDLC && type === 'a' ? FAMILLES_PRODUIT.filter(x => x.id === familleDeLot(b.cle, v.famille))[0] : null;
+       if (fc) nom = fc.libelle + (b.cle.indexOf('|') > 0 ? ' · ' + b.cle.split('|')[1] : '');
+       const limiteMs = sansDLC ? Infinity : limiteDLC(v.ouv, DLC_RULES[regle].h).getTime();
+       const limite = sansDLC ? '9999-12-31' : isoOf(new Date(limiteMs));
+       const marque = v.jete && (!v.jeteLot || v.jeteLot === v.lot) && (!v.at || v.at <= v.jete);
+       const suivant = actifs.filter(x => x.cle === b.cle && x.v.ouv > v.ouv)
+         .map(x => x.v.ouv).sort()[0] || null;
+       /* c : couleur de la bande, comme sur le Frigo (vert en cours, gris
+          retiré, orange à compléter, rouge DLC dépassée). */
+       let retrait = null, retraitTxt = '—', etat, alerte = false, borne, c = 'gris';
+       if (marque && v.retraitNonSaisi && /^\d{4}-\d{2}-\d{2}$/.test(v.retraitEstime || '')) {
+         /* Date de retrait non relevée, estimée a posteriori : affichée comme
+            telle, jamais comme une date saisie. */
+         retraitTxt = fmtD(v.retraitEstime) + ' (estimée)'; etat = 'Terminé'; borne = v.retraitEstime;
+       } else if (marque && v.retraitNonSaisi) {
+         retraitTxt = 'Date non saisie'; etat = 'Terminé'; borne = isoOf(new Date(v.jete));
+       } else if (marque) {
+         retrait = isoOf(new Date(v.jete)); retraitTxt = fmtD(retrait); borne = retrait;
+         etat = v.fini === false ? 'Jeté (perte)' : 'Terminé';
+       } else if (suivant && suivant <= limite) {
+         /* Remplacé par un bac du même produit avant sa date limite : retiré
+           ce jour-là (le scan d'un nouveau mois ne marque pas l'ancien). */
+         retrait = suivant; retraitTxt = fmtD(suivant); etat = 'Terminé (remplacé)'; borne = suivant;
+       } else if (suivant) {
+         retraitTxt = 'Au plus tard le ' + fmtD(suivant) + ' (limite ' + fmtD(limite) + ')';
+         etat = 'Retrait non scanné'; borne = suivant; alerte = true; c = 'orange';
+       } else if (limiteMs < finMs) {
+         retraitTxt = 'Limite ' + fmtD(limite); etat = 'DLC dépassée, à vérifier'; borne = fin; alerte = true; c = 'rouge';
+       } else {
+         etat = 'En cours d’utilisation'; borne = fin; c = 'vert';
+       }
+       if (v.ouv > fin || borne < debut) return;
+       if (sansDLC) congel = true; else regles[regle] = 1;
+       const jours = retrait ? joursEntre(v.ouv, retrait).length
+                   : etat === 'En cours d’utilisation' ? joursEntre(v.ouv, fin).length : 0;
+       out.push({ cle: b.cle, type: type, famille: v.famille || null,
+                  nom: nom, lot: v.lot, ouv: v.ouv, par: v.par, retraitTxt: retraitTxt,
+                  etat: etat, jours: jours, alerte: alerte, c: c });
+     });
+     out.sort((a, b) => a.ouv.localeCompare(b.ouv) || a.nom.localeCompare(b.nom, 'fr'));
+     /* Durées de vie des produits présents, tirées de DLC_RULES. */
+     out.dlc = Object.keys(regles).map(r => DLC_RULES[r].label + ' ' +
+       (DLC_RULES[r].h < 72 ? DLC_RULES[r].h + ' h' : Math.round(DLC_RULES[r].h / 24) + ' jours'))
+       .concat(congel ? ['Gardés au congélateur −20 °C : DLC du fabricant'] : []).join(' · ');
+     return out;
+   }
+
+   async function genererRegistre(debut, fin) {
+     const jours = joursEntre(debut, fin).length;
      const temps = [], nets = [];
+     /* Jusqu'à un an de dates : les clés du registre sont demandées par
+        paquets (DB.prelire) au lieu de trois lectures par jour en série. */
+     const lotReg = DB.ouvrirLot();
+     try {
+     DB.prelire([].concat(...joursEntre(debut, fin).map(d => ['temp:' + d, 'hebdo:' + d, 'clean:' + d])));
      for (const d of joursEntre(debut, fin)) {
        const t = await DB.get('temp:' + d, null);
        if (t) temps.push({ d:d, t:t });
@@ -5900,18 +6303,17 @@ function modifierPeriode(per) {
                                   at: c[k].at || '' })) });
        }
      }
+     } finally { DB.fermerLot(lotReg); }
      /* Tous les mois couverts : un registre imprimé le 2 oubliait les lots
         ouverts fin du mois précédent, encore en vitrine. */
      const moisReg = joursEntre(debut, fin).map(monthKey).filter((m, i, a) => a.indexOf(m) === i);
-     const fifo = [].concat(...(await Promise.all(moisReg.map(calculFIFO))))
-       .filter(f => f.ouv >= debut || f.limite >= debut)   // encore en vitrine sur la période
-       .sort((a, b) => a.resteH - b.resteH);
+     const fifo = await lotsRegistre(moisReg, debut, fin);
      const per = await periodeCourante();
    
      $('#printview').innerHTML =
-       '<div class="pv-h"><h1>Registre sanitaire · ' + esc(APP.nom) + '</h1>' +
+       '<div class="pv-h"><h1>Registre de traçabilité · ' + esc(APP.nom) + '</h1>' +
        '<div>' + esc(APP.site) + ' · du ' + fmtD(debut) + ' au ' + fmtD(fin) +
-       ' · période de gestion : ' + esc(libellePeriode(per)) +
+       (fin === today() ? ' · période de gestion : ' + esc(libellePeriode(per)) : '') +
        '<br>Édité le ' + new Date().toLocaleString(APP.locale) + ' par ' + esc(STATE.user.prenom) + '</div></div>' +
    
        '<div class="pv-s">1. Relevés de température des enceintes froides</div>' +
@@ -5933,7 +6335,7 @@ function modifierPeriode(per) {
        '<div class="pv-s">2. Nettoyage et désinfection</div>' +
        (nets.length
          ? '<table><thead><tr><th>Date</th><th>Jour</th><th>Tâche validée</th>' +
-           '<th>Par</th><th>Heure</th></tr></thead><tbody>' +
+           '<th>Par</th></tr></thead><tbody>' +
            /* Une ligne par TÂCHE, pas par jour : c'est le libellé qui atteste,
               pas le compte. La date n'est répétée que sur la première ligne du
               jour, pour que le tableau reste lisible. */
@@ -5941,34 +6343,37 @@ function modifierPeriode(per) {
              '<tr><td>' + (i ? '' : x.d.split('-').reverse().join('/')) + '</td>' +
              '<td>' + (i ? '' : nomJour(x.d)) + '</td>' +
              '<td>' + esc(t.nom) + '</td>' +
-             '<td>' + esc(t.par) + '</td>' +
-             '<td>' + (t.at ? heure(t.at) : '') + '</td></tr>').join('')
+             '<td>' + esc(t.par) + '</td></tr>').join('')
            ).join('') +
-           '</tbody></table>' +
-           '<div style="font-size:9.5px">' +
-           nets.map(x => x.d.split('-').reverse().join('/') + ' : ' + x.n + '/' + x.total).join(' · ') +
-           '. Plan de nettoyage : ' +
-           NETTOYAGE.asynchrones.map(a => esc(a.nom) + ' (' + (a.type === 'jours-fixes'
-             ? a.jours.map(j => JOURS_SEMAINE[j].toLowerCase()).join(', ')
-             : 'tous les ' + a.intervalleJours + ' jours') + ')').join(' · ') + '.</div>'
+           '</tbody></table>'
          : '<div>Aucun enregistrement de nettoyage sur la période.</div>') +
    
        '<div class="pv-s">3. Traçabilité des lots ouverts</div>' +
        (fifo.length
-         ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Durée de vie</th><th>Limite</th><th>État</th><th>Par</th></tr></thead><tbody>' +
-           fifo.map(f => '<tr><td>' + esc(f.nom) + '</td><td>' + esc(f.lot) + '</td>' +
-             '<td>' + f.ouv.split('-').reverse().join('/') + '</td>' +
-             '<td>' + (f.heures < 72 ? f.heures + ' h' : Math.round(f.heures / 24) + ' j') + '</td>' +
-             '<td>' + f.limite.split('-').reverse().join('/') + '</td>' +
-             '<td>' + (f.c === 'rouge' ? 'DÉPASSÉE' : f.c === 'orange' ? 'À consommer' : 'Conforme') + '</td>' +
-             '<td>' + esc(f.par || '—') + '</td></tr>').join('') + '</tbody></table>'
+         /* Deux tableaux séparés, comme les deux colonnes du Frigo : les
+            produits conservés au froid, puis les produits du sec (même partage,
+            fifoEstSec). */
+         ? [[false, 'Produits du froid'], [true, 'Produits du sec']].map(g => {
+             const l = fifo.filter(f => fifoEstSec(f) === g[0]);
+             return '<div class="pv-sous">' + g[1] + '</div>' + (l.length
+               ? '<table><thead><tr><th>Produit</th><th>Lot</th><th>Ouvert le</th><th>Retiré le</th><th>État</th><th>Par</th></tr></thead><tbody>' +
+                 l.map(f => '<tr class="pv-lot ' + f.c + '"' + (f.alerte ? ' style="font-weight:700"' : '') + '><td>' + esc(f.nom) + '</td><td>' + esc(f.lot) + '</td>' +
+                   '<td>' + f.ouv.split('-').reverse().join('/') + '</td>' +
+                   '<td>' + esc(f.retraitTxt) + '</td>' +
+                   '<td>' + esc(f.etat) + '</td>' +
+                   '<td>' + esc(f.par || '—') + '</td></tr>').join('') + '</tbody></table>'
+               : '<div>Aucun produit ouvert sur la période.</div>');
+           }).join('') +
+           '<div style="font-size:9.5px">' +
+           'Bande de couleur : vert en cours d’utilisation, gris terminé, orange retrait non scanné, rouge DLC dépassée. ' +
+           'Durées de vie après ouverture : ' + esc(fifo.dlc) + '.</div>'
          : '<div>Aucun lot ouvert enregistré sur la période.</div>') +
    
        '<div class="sign">Document généré à partir de saisies horodatées et nominatives du système ' + esc(APP.nom) +
        '. Chaque validation est associée au compte de la personne connectée.<br><br>' +
        'Nom du responsable : ____________________  Signature : ____________________  Date : ____ / ____ / ________</div>';
    
-     await feed('ok', STATE.user.prenom + ' a édité le registre sanitaire sur ' + jours + ' jours');
+     await feed('ok', STATE.user.prenom + ' a édité le registre de traçabilité du ' + debut.split('-').reverse().join('/') + ' au ' + fin.split('-').reverse().join('/') + ' (' + jours + ' jours)');
      setTimeout(() => window.print(), 200);
    }
    
@@ -6004,10 +6409,10 @@ function modifierPeriode(per) {
      /* Le manager gère l'équipe ici : ajouter, corriger, changer un code,
         retirer. L'écran n'affichait que des statistiques. */
      const gere = !!(STATE.user && STATE.user.role === 'manager');
-     if (gere) $('#vue-actions').innerHTML = '<button class="btn menthe sm" id="eq-ajout">+ Ajouter</button>';
+     if (gere) $('#vue-actions').innerHTML = '<button class="btn amorino sm" id="eq-ajout">+ Ajouter</button>';
 
      $('#page').innerHTML =
-       '<div class="stack">' + EQUIPE.map(e => {
+       '<div class="stack equipe-am">' + EQUIPE.map(e => {
          const p = parPersonne[e.id];
          const h = Math.floor(p.min / 60) + ' h ' + String(p.min % 60).padStart(2, '0');
          const enCours = p.sessions.filter(s => !s.fin && s.jour === today())[0];
@@ -6147,7 +6552,7 @@ function modifierPeriode(per) {
        '<div class="grid g2" style="margin-top:12px">' +
        champCode('eq-pin', neuf ? 'Code à 4 chiffres' : 'Nouveau code') + champCode('eq-pin2', 'Retaper le code') + '</div>' +
        '<div class="actions"><button class="btn clair" data-fermer>Annuler</button>' +
-       '<button class="btn menthe" id="eq-ok">Enregistrer</button></div>' +
+       '<button class="btn amorino" id="eq-ok">Enregistrer</button></div>' +
        (neuf || moi ? '' : '<button class="btn fantome bloc" id="eq-retirer" style="margin-top:8px">Retirer de l’équipe</button>'));
 
      $('#eq-ok').onclick = async () => {
@@ -6183,7 +6588,7 @@ function modifierPeriode(per) {
                 l'iPad où Nina était connectée se rouvrait sous le nom de Paul,
                 manager, sans code ; Paul héritait aussi de ses actions. */
              const id = idNouveau;
-             fiche = { id:id, prenom:prenom, role:role, couleur:COULEURS_EQUIPE[liste.length % COULEURS_EQUIPE.length],
+             fiche = { id:id, prenom:prenom, role:role, couleur:couleurLibre(liste),
                        initiales:prenom.slice(0, 2).toUpperCase() };
            } else {
              const ancienne = liste.filter(x => x.id === cible)[0];

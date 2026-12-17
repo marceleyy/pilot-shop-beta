@@ -98,14 +98,33 @@ function tailleDepuisDesignation(nom) {
 
 function devinerFamille(nom) {
   const n = String(nom || '').toLowerCase();
-  if (/macaron/.test(n) && /grandioso/.test(n)) return FAMILLES_PRODUIT[2];
-  if (/macaron/.test(n))                         return FAMILLES_PRODUIT[1];
-  if (/gianduiotto|gianduja/.test(n))            return FAMILLES_PRODUIT[3];
-  if (/gaufre|waffle/.test(n))                   return FAMILLES_PRODUIT[4];
-  if (/cr[eê]pe/.test(n))                        return FAMILLES_PRODUIT[5];
-  if (/chantilly/.test(n))                       return FAMILLES_PRODUIT[6];
-  if (/coulis/.test(n))                          return FAMILLES_PRODUIT[7];
-  if (/topping|sauce|nappage/.test(n))           return FAMILLES_PRODUIT[8];
+  /* Par identifiant, pas par position : les index [6] [7] [8] visaient
+     chantilly, coulis et topping avant l'ajout de cremini, coffrets et
+     cookies, et rangeaient la chantilly en cremini, le coulis en coffrets de
+     macarons, les toppings en cookies. Macarons avant coulis (« Fior di
+     latte & coulis exotique »), coulis avant gianduja (« Coulis gianduja »).
+     null : libellé ambigu (sauce, nappage, seaux Cremino ou Amarena), le
+     manager choisit l'article à la confirmation. */
+  const fam = id => FAMILLES_PRODUIT.filter(f => f.id === id)[0] || FAMILLES_PRODUIT[0];
+  if (/chantilly/.test(n))                       return fam('chantilly');
+  if (/macaron/.test(n) && /tradi|coffret/.test(n) && !/gelato|glac/.test(n)) return fam('mac_trad');
+  if (/macaron/.test(n) && /grandioso/.test(n)) return fam('mac_grandioso');
+  if (/macaron/.test(n))                         return fam('mac_classico');
+  if (/sauce|nappage|cremino|\bseau\b/.test(n) || (/amarena/.test(n) && /topping|\d\s*kg/.test(n))) return null;
+  if (/coulis/.test(n))                          return fam('coulis');
+  if (/topping/.test(n))                         return fam('topping');
+  /* Tartes et tiramisus individuels avant gianduja (« Gianduja e Pere »,
+     « Tiramisu gianduja ») ; un bac de glace Tiramisu reste une glace. */
+  if (/torta|crostata|tarte|gianduja e pere/.test(n)) return fam('tarte');
+  if (/tiramis/.test(n) && !/\bbac|glace|gelato|\d\s*(?:l|lt|litres?)\b/.test(n)) return fam('tiramisu');
+  if (/gianduiotto|gianduja/.test(n))            return fam('gianduiotto');
+  if (/gaufre|waffle/.test(n))                   return fam('gaufre');
+  if (/cr[eê]pe/.test(n))                        return fam('crepe');
+  if (/cookie/.test(n))                          return fam('cookie');
+  if (/panettone/.test(n) && !/papier|chocolat chaud/.test(n)) return fam('panettone');
+  if (/\bangelo\b/.test(n))                     return fam('angelo');
+  if (/\bdado\b/.test(n))                       return fam('dado');
+  if (/\bcakes?\b/.test(n))                      return fam('cake');
   return FAMILLES_PRODUIT[0];
 }
 
@@ -817,12 +836,15 @@ async function resumeAttente(a, partie, articles) {
   } catch (e) { return ''; }
 }
 
-/* Écran du manager : vérifier, recompter, confirmer ou laisser en attente. */
-async function verifierInventaire(partie) {
+/* Écran du manager : vérifier, recompter, confirmer ou laisser en attente.
+   « lecture » : le même détail, sans rien modifier, ouvert à toute l'équipe
+   (le manager le regarde avant de décider). */
+async function verifierInventaire(partie, lecture) {
   partie = partie === 'sec' ? 'sec' : 'froid';
   const sec = partie === 'sec';
   const CLE = INV_ATTENTE[partie].cle;
-  if (!(STATE.user && STATE.user.role === 'manager')) {
+  const estManager = !!(STATE.user && STATE.user.role === 'manager');
+  if (!lecture && !estManager) {
     return toast('Seul un manager peut confirmer un inventaire', 'erreur');
   }
   if (sec) await chargerCatalogueSec();
@@ -839,6 +861,16 @@ async function verifierInventaire(partie) {
   invaliderStock();
   const maintenant = sec ? {} : ((await stockReel()).articles || {});
   let th = sec ? { theo: a.avant || {}, delta: {}, livraisons: [] } : await theoriqueAuComptage(a, maintenant);
+  /* Aucune livraison tracée entre l'inventaire en place et ce comptage : des
+     bacs « en trop » viennent souvent d'une livraison jamais saisie. */
+  let ref = null, receptions = 0;
+  if (!sec) {
+    ref = await DB.get('stock:inventaire', null).catch(() => null);
+    if (ref && ref.at) (await tousMouvements(String(ref.at).slice(0, 10))).forEach(m => {
+      const at = m.a || m.at;
+      if ((m.t || m.type) === 'reception' && at > ref.at && at <= a.at) receptions++;
+    });
+  }
   let enCours = null;          // article en cours de recomptage
   const lib = c => libelleInv(partie, c);
   const refSec = c => catalogueSec().filter(x => typeof x === 'object' && x.id === String(c).split('|')[1])[0];
@@ -875,7 +907,7 @@ async function verifierInventaire(partie) {
         (dt ? '<br><b>À vérifier : ' + esc(dt) + '</b>' : '') +
         '</small></span>' +
         '<span class="invc">' + (x.d ? (sec ? '' : 'écart ') + (x.d > 0 ? '+' : '') + nb(x.d) : (sec ? 'inchangé' : 'juste')) + '<br>' +
-        '<button type="button" class="btn clair sm" data-recompter="' + esc(x.c) + '">Recompter</button></span></div>' +
+        (lecture ? '' : '<button type="button" class="btn clair sm" data-recompter="' + esc(x.c) + '">Recompter</button>') + '</span></div>' +
         (enCours === x.c
           ? '<div class="invl"><span class="invn">Combien maintenant ?' +
             (sec ? '' : '<small>attendu maintenant : ' + nb(num(maintenant[x.c] || 0)) + '</small>') + '</span>' +
@@ -887,7 +919,7 @@ async function verifierInventaire(partie) {
     };
 
     showSheet(
-      '<h2 id="sheet-titre">Confirmer l’inventaire ' + (sec ? 'du sec' : 'de la chambre froide') + '</h2>' +
+      '<h2 id="sheet-titre">' + (lecture ? 'Détail de l’inventaire ' : 'Confirmer l’inventaire ') + (sec ? 'du sec' : 'de la chambre froide') + '</h2>' +
       '<p class="sub">Compté le ' + esc(fmtD(a.jour)) + ' à ' + heure(a.at) + ' par ' + esc(a.par || '—') + '. ' +
       (sec
         ? (ecarts.length ? ecarts.length + ' ' + accord(ecarts.length, 'référence a changé', 'références ont changé') +
@@ -896,12 +928,15 @@ async function verifierInventaire(partie) {
         ? manq + ' ' + accord(manq, 'bac manquant', 'bacs manquants') +
           (litres ? ' (' + n1(litres) + ' L)' : '') + ', ' + trop + ' en trop.'
         : 'Aucun écart avec le stock attendu.') +
-      ' Le stock ne change pas tant que vous ne confirmez pas.</p>' +
+      (lecture ? ' Le stock ne change qu’à la confirmation d’un manager.</p>' : ' Le stock ne change pas tant que vous ne confirmez pas.</p>') +
       (th.livraisons.length
         ? '<div class="rappel" style="margin-top:10px">L’attendu compte aussi ' +
           th.livraisons.map(l => l.bacs + ' ' + accord(l.bacs, 'bac') + ' de la livraison ' + esc(l.fournisseur || '') +
             (l.numero ? ' n° ' + esc(l.numero) : '') + ' du ' + esc(fmtD(l.jour))).join(', ') +
           ', livrés avant le comptage et pas encore confirmés. Confirmez la livraison avant de reprendre cet inventaire.</div>' : '') +
+      (!sec && trop && !receptions && !th.livraisons.length && ref
+        ? '<div class="rappel" style="margin-top:10px">Aucune livraison n’est enregistrée entre l’inventaire du ' +
+          esc(fmtD(ref.jour)) + ' et ce comptage. Si une livraison est arrivée sans être saisie, les bacs en trop viennent sans doute de là.</div>' : '') +
       (nonComptes.length
         ? '<div class="rappel" style="margin-top:10px">Pas compté cette fois : ' + esc(nonComptes.join(', ')) +
           '. Leur stock ne change pas.</div>' : '') +
@@ -916,9 +951,17 @@ async function verifierInventaire(partie) {
                : accord(justes.length, 'article sans écart', 'articles sans écart')) + '</summary>' +
           '<div class="stack">' + justes.map(rang).join('') + '</div></details>'
         : '') +
-      '<div class="actions"><button class="btn clair" data-fermer>Laisser en attente</button>' +
-      '<button class="btn menthe" id="ci-ok">Valider l’inventaire</button></div>' +
-      '<button type="button" class="btn fantome bloc sm" id="ci-ecarter" style="margin-top:8px">Écarter ce comptage</button>');
+      (lecture
+        ? '<div class="actions"><button class="btn clair" data-fermer>Fermer</button>' +
+          (estManager ? '<button class="btn menthe" id="ci-verif">Vérifier et confirmer</button>' : '') + '</div>'
+        : '<div class="actions"><button class="btn clair" data-fermer>Laisser en attente</button>' +
+          '<button class="btn menthe" id="ci-ok">Valider l’inventaire</button></div>' +
+          '<button type="button" class="btn fantome bloc sm" id="ci-ecarter" style="margin-top:8px">Écarter ce comptage</button>'));
+    if (lecture) {
+      const v = $('#ci-verif');
+      if (v) v.onclick = () => verifierInventaire(partie);
+      return;
+    }
 
     if (enCours && justes.some(x => x.c === enCours)) {
       const d = $('#sheet-corps details'); if (d) d.open = true;
@@ -1510,6 +1553,7 @@ V.stock = async function () {
     '<div class="alerte warn" style="margin-top:12px"><div style="flex:1;min-width:0">' +
     '<b>Inventaire du ' + esc(fmtD(a.jour)) + ' à confirmer</b>' +
     '<p>Compté par ' + esc(a.par || '—') + '. ' + esc(resumes[p]) + ' Ces chiffres ne comptent qu’après la confirmation d’un manager.</p></div>' +
+    '<button class="btn clair sm" data-detail="' + p + '">Détail</button>' +
     (STATE.user && STATE.user.role === 'manager'
       ? '<button class="btn menthe sm" data-verif="' + p + '">Vérifier</button>' : '') + '</div>';
 
@@ -1827,6 +1871,7 @@ V.stock = async function () {
     const bi = $('#st-inv');
     if (bi) bi.onclick = () => { STATE.inventairePartie = 'froid'; rendre('inventaire'); };
     $$('[data-verif]').forEach(b => b.onclick = () => verifierInventaire(b.dataset.verif));
+    $$('[data-detail]').forEach(b => b.onclick = () => verifierInventaire(b.dataset.detail, true));
     const rv = document.getElementById('rc-verif');
     if (rv && typeof verifierReceptions === 'function') rv.onclick = verifierReceptions;
     const bs = $('#st-inv-sec');
@@ -1838,12 +1883,13 @@ V.stock = async function () {
 /* -----------------------------------------------------------------------------
    CONSOMMATION, COUVERTURE DU STOCK ET ACHATS (tour de contrôle, manager)
    • Consommation : bacs de glace ouverts (traçabilité), en litres, par
-     semaine (lundi → dimanche) ou par mois.
-   • Couverture du stock : stock de glace de la chambre froide divisé par la
-     consommation moyenne d'un jour d'ouverture sur les 28 derniers jours.
+     semaine (lundi → dimanche) ou par mois ; flèches ‹ › pour remonter.
+     Rien sur la dernière période : on dit à quand date le dernier bac.
+   • Couverture du stock (aujourd'hui) : stock de glace de la chambre froide
+     divisé par la consommation moyenne des 28 derniers jours d'ouverture.
      Les jours de fermeture (réglages) ne comptent pas dans la moyenne.
-   • Achats du mois : livraisons confirmées (chambre froide et sec) au prix
-     d'achat du catalogue. Sans frais de port : c'est la marchandise seule.
+   • Achats : livraisons confirmées (chambre froide et sec) au prix d'achat
+     du catalogue. Sans frais de port : c'est la marchandise seule.
    -------------------------------------------------------------------------- */
 const CONSO = { semaines: 8, mois: 6, fenetreJours: 28, joursMin: 3,
   moisCourts: ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'] };
@@ -1859,26 +1905,40 @@ function litresGlace(cle, q) {
   return a.famille === 'glace' && num(a.taille) > 0 ? num(q) * num(a.taille) : 0;
 }
 
-async function donneesConso() {
+/* Fenêtre de la carte Consommation : 8 semaines ou 6 mois, finissant à la
+   période en cours décalée de « decal » (flèches ‹ ›, 0 = aujourd'hui). */
+function moisPlus(jour, k) {
+  const d = new Date(+jour.slice(0, 4), +jour.slice(5, 7) - 1 + k, 1);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
+}
+function fenetreConso(mode, decal) {
   const j = today();
-  const debutMois = j.slice(0, 8) + '01';
-  /* Six mois en arrière couvrent aussi les huit semaines. */
-  const depuis = monthKey(addD(debutMois, -31 * (CONSO.mois - 1))) + '-01';
+  let du, au;
+  if (mode === 'mois') { du = moisPlus(j, decal - (CONSO.mois - 1)); au = addD(moisPlus(j, decal + 1), -1); }
+  else { const lu = addD(lundiDe(j), 7 * decal); du = addD(lu, -7 * (CONSO.semaines - 1)); au = addD(lu, 6); }
+  return { du: du, au: au > j ? j : au };
+}
+
+/* Recul minimal des données lues : six mois, pour la couverture du stock
+   (moyenne des 28 derniers jours d'ouverture, même hors saison). */
+const CONSO_RECUL = 183;
+
+async function donneesConso(fen) {
+  const j = today();
+  /* Un mois de plus avant la fenêtre : achats du mois précédent. */
+  const depuis = [moisPlus(fen.du, -1), addD(j, -CONSO_RECUL)].sort()[0];
   await chargerPrixAchat().catch(() => {});
   const [mouv, s, secMv] = await Promise.all([
     tousMouvements(depuis), stockReel(), DB.get(CLE_SEC_MV, []).catch(() => [])]);
 
   const parJour = {};                       // litres ouverts par jour
-  const achats = { mois: 0, moisPrec: 0, sansPrix: 0, livraisons: new Set() };
-  const moisPrec = monthKey(addD(debutMois, -1));
+  const achatsJour = {};                    // { eur, sansPrix, bl:Set } par jour de réception
   const compterAchat = (cle, q, jour, bl) => {
-    const m = monthKey(jour);
-    if (m !== monthKey(j) && m !== moisPrec) return;
+    if (jour < depuis || jour > j) return;
+    const a = achatsJour[jour] || (achatsJour[jour] = { eur: 0, sansPrix: 0, bl: new Set() });
     const p = prixArticle(cle);
-    if (m === monthKey(j)) {
-      achats.livraisons.add(bl ? 'bl:' + bl : 'j:' + jour);
-      if (p === null) achats.sansPrix++; else achats.mois += q * p;
-    } else if (p !== null) achats.moisPrec += q * p;
+    a.bl.add(bl ? 'bl:' + bl : 'j:' + jour);
+    if (p === null) a.sansPrix++; else a.eur += q * p;
   };
   mouv.forEach(x => {
     const m = litMouvement(x);
@@ -1893,30 +1953,15 @@ async function donneesConso() {
     compterAchat(m.cle, num(m.q), isoOf(new Date(m.at)), m.bl);
   });
 
-  /* Séries : la dernière barre est la période en cours. */
-  const semaines = [];
-  for (let i = CONSO.semaines - 1; i >= 0; i--) {
-    const lu = addD(lundiDe(j), -7 * i);
-    let v = 0;
-    for (let d = 0; d < 7; d++) v += parJour[addD(lu, d)] || 0;
-    semaines.push({ l: fmtDC(lu), titre: 'Semaine du ' + fmtDC(lu), v: v, encours: i === 0 });
-  }
-  const mois = [];
-  for (let i = CONSO.mois - 1; i >= 0; i--) {
-    const d = new Date(+debutMois.slice(0, 4), +debutMois.slice(5, 7) - 1 - i, 1);
-    const mk = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-    let v = 0;
-    Object.keys(parJour).forEach(k => { if (monthKey(k) === mk) v += parJour[k]; });
-    mois.push({ l: CONSO.moisCourts[d.getMonth()], titre: MOIS[d.getMonth()] + ' ' + d.getFullYear(), v: v, encours: i === 0 });
-  }
-
-  /* Moyenne par jour d'ouverture, hier compris, aujourd'hui exclu (en cours).
+  /* Couverture : moyenne des 28 derniers jours d'ouverture, hier compris,
+     aujourd'hui exclu (en cours). On remonte au-delà de 4 semaines si la
+     boutique a fermé (saison) : sinon la carte restait vide tout l'hiver.
      Un bac ouvert un jour de fermeture (préparation) compte quand même. */
-  let litres = 0, ouverts = 0;
-  for (let i = 1; i <= CONSO.fenetreJours; i++) {
+  let litres = 0, ouverts = 0, depuisCouv = null;
+  for (let i = 1; i <= CONSO_RECUL && ouverts < CONSO.fenetreJours; i++) {
     const d = addD(j, -i);
     litres += parJour[d] || 0;
-    if (jourOuvert(d)) ouverts++;
+    if (jourOuvert(d)) { ouverts++; depuisCouv = d; }
   }
   const parJourMoy = ouverts ? litres / ouverts : 0;
 
@@ -1929,29 +1974,56 @@ async function donneesConso() {
     if (l) { stockL += l; stockBacs += q; }
   });
 
-  return { semaines: semaines, mois: mois, parJourMoy: parJourMoy, ouverts: ouverts,
-           stockL: stockL, stockBacs: stockBacs, inventaire: !!s.inventaire,
-           achats: { mois: achats.mois, moisPrec: achats.moisPrec, sansPrix: achats.sansPrix,
-                     livraisons: achats.livraisons.size, nomMois: MOIS[+j.slice(5, 7) - 1],
-                     nomMoisPrec: MOIS[+moisPrec.slice(5, 7) - 1] } };
+  return { fen: Object.assign({}, fen), depuis: depuis, parJour: parJour, achatsJour: achatsJour,
+           parJourMoy: parJourMoy, ouverts: ouverts, depuisCouv: depuisCouv,
+           stockL: stockL, stockBacs: stockBacs, inventaire: !!s.inventaire };
 }
 
 function nL(v) { return n1(v) + ' L'; }
+
+/* Somme d'une fenêtre [du, au] : litres, achats, jours d'ouverture. */
+function cumulConso(d, du, au) {
+  const r = { litres: 0, eur: 0, sansPrix: 0, livraisons: 0 };
+  for (let x = du; x <= au; x = addD(x, 1)) {
+    r.litres += d.parJour[x] || 0;
+    const a = d.achatsJour[x];
+    if (a) { r.eur += a.eur; r.sansPrix += a.sansPrix; r.livraisons += a.bl.size; }
+  }
+  return r;
+}
+
+/* Barres de la fenêtre, par semaine ou par mois. */
+function serieConso(d, pas) {
+  const f = d.fen, j = today();
+  const somme = (a, b) => { let v = 0; for (let x = a < f.du ? f.du : a; x <= b && x <= f.au; x = addD(x, 1)) v += d.parJour[x] || 0; return v; };
+  const out = [];
+  if (pas === 'semaine') {
+    for (let lu = lundiDe(f.du); lu <= f.au; lu = addD(lu, 7)) {
+      const di = addD(lu, 6);
+      out.push({ l: fmtDC(lu), titre: 'Semaine du ' + fmtDC(lu),
+                 v: somme(lu, di), encours: lu <= j && j <= di });
+    }
+  } else {
+    for (let m = moisPlus(f.du, 0); m <= f.au; m = moisPlus(m, 1)) {
+      const k = +m.slice(5, 7) - 1;
+      out.push({ l: CONSO.moisCourts[k], titre: MOIS[k] + ' ' + m.slice(0, 4), v: somme(m, addD(moisPlus(m, 1), -1)),
+                 encours: monthKey(m) === monthKey(j) });
+    }
+  }
+  return out;
+}
 
 /* Barres en HTML pur : la barre en cours est hachurée, elle n'est pas finie. */
 function barresConso(serie) {
   const max = Math.max(1, ...serie.map(x => x.v));
   const resume = serie.map(x => x.titre + ' : ' + nL(x.v) + (x.encours ? ' (en cours)' : '')).join(', ');
-  return '<div role="img" aria-label="' + esc(resume) + '" style="display:flex;align-items:stretch;gap:6px;height:140px;margin-top:12px">' +
+  return '<div class="conso-barres" role="img" aria-label="' + esc(resume) + '">' +
     serie.map(x => {
       const h = x.v > 0 ? Math.max(3, Math.round(x.v / max * 100)) : 0;
-      return '<div title="' + esc(x.titre + ' : ' + nL(x.v)) + '" style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px">' +
-        '<span class="mini" style="font-size:11px;white-space:nowrap">' + (x.v > 0 ? n1(x.v) : '') + '</span>' +
-        '<div style="flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center">' +
-          '<div style="width:100%;max-width:36px;height:' + h + '%;border-radius:6px 6px 2px 2px;' +
-          (x.encours ? 'background:repeating-linear-gradient(135deg,var(--menthe-l) 0 5px,#fff 5px 9px);border:1.5px solid var(--menthe-d)'
-                     : 'background:var(--menthe-d)') + '"></div></div>' +
-        '<span class="mini" style="font-size:11px;white-space:nowrap">' + esc(x.l) + '</span></div>';
+      return '<div class="cb" title="' + esc(x.titre + ' : ' + nL(x.v)) + '">' +
+        '<span class="cb-v">' + (x.v > 0 ? n1(x.v) : '') + '</span>' +
+        '<div class="cb-z"><div class="cb-b' + (x.encours ? ' encours' : '') + '" style="height:' + h + '%"></div></div>' +
+        '<span class="cb-l">' + esc(x.l) + '</span></div>';
     }).join('') + '</div>';
 }
 
@@ -1961,63 +2033,117 @@ function texteCouverture(jours) {
   return n + ' ' + accord(n, 'jour');
 }
 
-function htmlCarteConso(d, mode) {
-  const serie = mode === 'mois' ? d.mois : d.semaines;
-  const fini = serie[serie.length - 2], cours = serie[serie.length - 1];
-  const parPeriode = mode === 'mois' ? 'Mois dernier' : 'Semaine dernière';
+function htmlCarteConso(d, mode, decal, auBout) {
+  const serie = serieConso(d, mode);
+  /* Période en cours : on montre la dernière finie. Remonté dans le temps :
+     la dernière barre affichée, comparée à celle d'avant. */
+  const der = serie[serie.length - 1], avd = serie[serie.length - 2];
+  const montre = decal ? der : avd;
+  const lib = decal ? (mode === 'mois' ? montre.titre.charAt(0).toUpperCase() + montre.titre.slice(1) : montre.titre)
+                    : (mode === 'mois' ? 'Mois dernier' : 'Semaine dernière');
+  let consoD = decal ? 'Avant : ' + nL(avd.v) : 'En cours : ' + nL(der.v);
+  /* Rien sur la barre montrée : la date du dernier bac ouvert, au lieu d'un
+     « 0,0 L » qui contredisait les barres des mois précédents. */
+  if (!(montre.v > 0)) {
+    const fin = decal ? d.fen.au : addD(mode === 'mois' ? moisPlus(today(), 0) : lundiDe(today()), -1);
+    const x = Object.keys(d.parJour).filter(k => k <= fin && d.parJour[k] > 0).sort().pop();
+    if (x) consoD += ' · dernier bac le ' + fmtDC(x);
+  }
 
   let couv = '—', couvCls = '', couvD;
   if (!d.inventaire) couvD = 'Inventaire de la chambre froide à faire';
-  else if (d.ouverts < CONSO.joursMin) couvD = 'Pas assez de jours d’ouverture sur 4 semaines';
-  else if (!(d.parJourMoy > 0)) couvD = 'Aucun bac ouvert sur 4 semaines';
+  else if (d.ouverts < CONSO.joursMin) couvD = 'Pas assez de jours d’ouverture depuis 6 mois';
+  else if (!(d.parJourMoy > 0)) couvD = 'Aucun bac ouvert sur les ' + d.ouverts + ' derniers jours d’ouverture';
   else {
     const jrs = d.stockL / d.parJourMoy;
     couv = texteCouverture(jrs);
     couvCls = jrs < 5 ? 'bad' : jrs < 10 ? 'warn' : 'ok';
-    couvD = nL(d.stockL) + ' en stock ÷ ' + nL(d.parJourMoy) + ' par jour d’ouverture';
+    couvD = nL(d.stockL) + ' en stock ÷ ' + nL(d.parJourMoy) + ' par jour d’ouverture' +
+      (d.depuisCouv && d.depuisCouv < addD(today(), -CONSO.fenetreJours) ? ' (moyenne depuis le ' + fmtDC(d.depuisCouv) + ')' : '');
   }
 
-  const a = d.achats;
+  /* Achats du mois du dernier jour affiché, et du mois d'avant. */
+  const m0 = moisPlus(d.fen.au, 0), m1 = moisPlus(m0, -1);
+  const a = cumulConso(d, m0, d.fen.au), ap = cumulConso(d, m1, addD(m0, -1));
+  const nomM = k => MOIS[+k.slice(5, 7) - 1];
+  /* Semaine passée qui finit avant la fin du mois : achats arrêtés à ce jour, on le dit. */
+  const coupe = decal && d.fen.au < addD(moisPlus(m0, 1), -1);
   const achatsD = (a.livraisons ? a.livraisons + ' ' + accord(a.livraisons, 'livraison') : 'Aucune livraison') +
     (a.sansPrix ? ' · ' + a.sansPrix + ' ' + accord(a.sansPrix, 'ligne') + ' sans prix' : '') +
-    (a.moisPrec > 0 ? ' · ' + a.nomMoisPrec + ' : ' + eur(a.moisPrec) : '');
+    (ap.eur > 0 ? ' · ' + nomM(m1) + ' : ' + eur(ap.eur) : '');
 
   return carte('<div class="ch" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
       '<h2 style="flex:1;min-width:0">Consommation de glace</h2>' +
-      '<div style="display:flex;gap:6px">' +
+      '<div style="display:flex;gap:6px;align-items:center">' +
+      '<button type="button" class="tdb-nav" data-consodec="-1" aria-label="' + (mode === 'mois' ? 'Mois' : 'Semaines') + ' précédent' + (mode === 'mois' ? 's' : 'es') + '"' + (auBout ? ' disabled' : '') + '>‹</button>' +
       [['semaine', 'Semaine'], ['mois', 'Mois']].map(x =>
         '<button class="btn ' + (x[0] === mode ? '' : 'fantome ') + 'sm" data-consomode="' + x[0] + '"' +
         (x[0] === mode ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + x[1] + '</button>').join('') +
+      '<button type="button" class="tdb-nav" data-consodec="1" aria-label="Plus récent"' + (decal ? '' : ' disabled') + '>›</button>' +
       '</div></div>' +
+    (decal ? '<div class="cs">Du ' + fmtD(d.fen.du) + ' au ' + fmtD(d.fen.au) + '</div>' : '') +
     '<div class="grid g3" style="margin-top:8px">' +
-      kpi(parPeriode, nL(fini.v), '', 'En cours : ' + nL(cours.v)) +
+      kpi(lib, nL(montre.v), '', consoD) +
       kpi('Couverture du stock', couv, couvCls, couvD) +
-      kpi('Achats de ' + a.nomMois, eur(a.mois) + ' HT', '', achatsD) +
+      kpi('Achats ' + (/^[aeiou]/.test(nomM(m0)) ? 'd’' : 'de ') + nomM(m0) + (coupe ? ' (jusqu’au ' + fmtDC(d.fen.au) + ')' : ''), eur(a.eur) + ' HT', '', achatsD) +
     '</div>' +
     barresConso(serie) +
     '<div class="mini" style="margin-top:8px">Bacs de glace ouverts (traçabilité). Achats : livraisons confirmées au prix du catalogue, hors frais de port.</div>',
     'plat');
 }
 
-/* Dessine ou redessine la carte sous les alertes de stock de la tour de
-   contrôle. Le choix Semaine / Mois est gardé le temps de la session. */
+/* Dessine ou redessine la carte sous le tableau de bord. Semaine / Mois et
+   le décalage ‹ › sont gardés le temps de la session. Les données ne sont
+   relues que si la fenêtre sort de ce qui est déjà chargé. */
 async function carteConsommation(page) {
+  const mode = () => STATE.consoMode === 'mois' ? 'mois' : 'semaine';
+  /* Deux ans en arrière au plus : au-delà, la lecture par mois (60 au plus) perdrait les mois récents. */
+  const limite = () => mode() === 'mois' ? -24 : -104;
+  const decal = () => Math.max(limite(), Math.min(0, STATE.consoDecal || 0));
+  /* Chaque arrivée sur la tour repart d'aujourd'hui : la fenêtre par défaut
+     est celle que le hors ligne garde en cache. */
+  STATE.consoDecal = 0;
   let d;
-  try { d = await donneesConso(); } catch (e) { console.warn('Consommation indisponible', e); return; }
+  try { d = await donneesConso(fenetreConso(mode(), 0)); } catch (e) { console.warn('Consommation indisponible', e); return; }
   if (STATE.view !== 'controle' || page !== $('#page')) return;
   const vieille = $('#conso-stock'); if (vieille) vieille.remove();
   const bc = document.createElement('div');
   bc.id = 'conso-stock';
   bc.style.marginTop = '14px';
+  let jeton = 0;
   const dessiner = () => {
-    bc.innerHTML = htmlCarteConso(d, STATE.consoMode === 'mois' ? 'mois' : 'semaine');
+    bc.innerHTML = htmlCarteConso(d, mode(), decal(), decal() <= limite());
     bc.querySelectorAll('[data-consomode]').forEach(b => b.onclick = () => {
-      STATE.consoMode = b.dataset.consomode; dessiner();
+      STATE.consoMode = b.dataset.consomode; STATE.consoDecal = 0; aller();
+    });
+    bc.querySelectorAll('[data-consodec]').forEach(b => b.onclick = () => {
+      STATE.consoDecal = Math.min(0, decal() + +b.dataset.consodec); aller();
     });
   };
+  const aller = async () => {
+    const f = fenetreConso(mode(), decal()), mien = ++jeton;
+    if (moisPlus(f.du, -1) < d.depuis) {
+      bc.classList.add('charge');
+      /* Hors ligne, les mois non lus reviendraient vides (0 L) : on ne s'y risque pas. */
+      try { if (navigator.onLine === false) throw new Error('hors ligne');
+            const x = await donneesConso(f); if (mien !== jeton) return; d = x; }
+      catch (e) {
+        if (mien !== jeton) return;
+        /* Données plus anciennes illisibles (hors ligne) : on reste où on était. */
+        console.warn('Consommation indisponible', e);
+        STATE.consoDecal = d.decal; STATE.consoMode = d.mode;
+        if (typeof toast === 'function') toast(navigator.onLine === false
+          ? 'Ces dates ne sont pas disponibles hors connexion' : 'Impossible de lire ces dates');
+      }
+    }
+    bc.classList.remove('charge');
+    d.fen = fenetreConso(mode(), decal()); d.mode = mode(); d.decal = decal();
+    dessiner();
+  };
+  d.mode = mode(); d.decal = decal();
   dessiner();
-  /* Sous les articles à commander, sinon sous les réceptions à confirmer. */
-  const apres = [$('#sous-seuil'), $('#rc-attente'), $('#ctl-meteo')].filter(x => x && x.parentNode === page)[0];
+  /* Juste sous le tableau de bord s'il est là (il range sous-seuil et météo chez lui). */
+  const apres = [$('#tdb'), $('#sous-seuil'), $('#rc-attente'), $('#ctl-meteo')].filter(x => x && x.parentNode === page)[0];
   page.insertBefore(bc, apres ? apres.nextSibling : (page.firstChild ? page.firstChild.nextSibling : null));
 }
 
@@ -2053,10 +2179,11 @@ V.controle = async function () {
   if (STATE.user && STATE.user.role === 'manager') {
     const [, pf, ps] = await Promise.all([chargerPrixAchat().catch(() => {}),
       DB.get('stock:inventaire', null), DB.get('stock:sec', null)]);
+    const duJour = await stockDuJourParZone(ps);
     if (STATE.view !== 'controle' || page !== $('#page')) return;
     /* Deux dessins rapprochés (« Traité », retour d'un écran) : une seule carte. */
     const ancienne = $('#valeur-stock'); if (ancienne) ancienne.remove();
-    const html = carteValeurStock(pf, ps, true);
+    const html = carteValeurStock(pf, ps, true, duJour);
     if (html && page.firstChild) {
       const bvs = document.createElement('div');
       bvs.id = 'valeur-stock';
@@ -2074,6 +2201,7 @@ V.controle = async function () {
       /* L'onglet qui porte la valeur : le sec s'il en a, sinon la chambre froide. */
       const secVal = ps ? valeurStock(ps.lignes, ps.prix).total : 0;
       if (go) go.onclick = () => { STATE.inventairePartie = secVal > 0 ? 'sec' : 'froid'; rendre('inventaire'); };
+      lierValeurStock(bvs, pf, ps);
     }
 
     /* Articles sous leur stock minimum : à commander. */
@@ -2089,6 +2217,7 @@ V.controle = async function () {
         const sous = articlesSousSeuil(seuils, articles, att ? att.lignes : (sec && sec.lignes) || {});
         if (STATE.view !== 'controle' || page !== $('#page')) return;
         const vieille = $('#sous-seuil'); if (vieille) vieille.remove();
+        const vide = $('#tdb-tuiles'); if (vide && !vide.children.length) vide.remove();
         if (sous.length) {
           const bm = document.createElement('div');
           bm.id = 'sous-seuil';
@@ -2098,13 +2227,26 @@ V.controle = async function () {
           const nMetro = sous.filter(x => x.metro).length, nCmd = sous.length - nMetro;
           bm.innerHTML = '<div class="alerte warn"><span class="ai">•</span><div style="flex:1;min-width:0"><b>' +
             [nCmd ? nCmd + ' ' + accord(nCmd, 'article à commander', 'articles à commander') : '',
-             nMetro ? nMetro + ' à acheter chez Métro' : ''].filter(Boolean).join(', ') + ' (au minimum ou en dessous)</b>' +
-            '<p>' + liste + '</p></div><button class="btn menthe sm" data-voirseuil>Voir</button></div>';
+             nMetro ? nMetro + ' à acheter chez Métro' : ''].filter(Boolean).join(', ') + '</b>' +
+            '<p>Au minimum ou en dessous : ' + liste + '</p></div><button class="btn menthe sm" data-voirseuil>Voir</button></div>';
+          /* Tableau de bord déjà rangé : directement dans ses tuiles. */
+          let tuiles = $('#tdb-tuiles');
+          const jour = $('#tdb-jour');
+          if (!tuiles && jour) {
+            /* Même rangement que tdbRanger : la grille reprend les alertes du jour. */
+            tuiles = document.createElement('div'); tuiles.id = 'tdb-tuiles';
+            const al = [...jour.children].filter(x => x.id === 'ctl-alertes')[0];
+            jour.insertBefore(tuiles, al || null);
+            if (al) tuiles.appendChild(al);
+          }
+          if (tuiles) tuiles.insertBefore(bm, [...tuiles.children].filter(x => x.id === 'ctl-alertes')[0] || null);
           /* Sous la valeur du stock, sinon sous les réceptions à confirmer. */
+          else {
           const apres = $('#valeur-stock') && $('#valeur-stock').parentNode === page ? $('#valeur-stock') : $('#ctl-meteo');
           const ancre = apres && apres.parentNode === page ? apres
             : apresReceptions && apresReceptions.parentNode === page ? apresReceptions : page.firstChild;
           page.insertBefore(bm, ancre ? ancre.nextSibling : null);
+          }
           bm.querySelector('[data-voirseuil]').onclick = () => {
             STATE.stockPartie = sous.some(x => !x.metro) ? 'commander' : 'metro'; rendre('stock'); };
         }
@@ -2677,7 +2819,7 @@ V.catalogue = async function () {
         '<div class="entete cat-tete"><h3>' + esc(g.nom) + '</h3><span class="cat-col">Minimum</span></div>' +
         carte('<div class="cat-liste">' + g.l.map(x => {
           const a = val(brouillon.actif, x.cr, actifInit);
-          return '<div class="cat-ligne' + (a ? '' : ' off') + '" data-q="' + esc(nrm(x.nom + ' ' + x.grp)) + '">' +
+          return '<div class="cat-ligne' + (a ? '' : ' off') + '" data-on="' + (a ? 1 : 0) + '" data-q="' + esc(nrm(x.nom + ' ' + x.grp)) + '">' +
             '<label class="cat-nom"><input type="checkbox" data-act="' + esc(x.cr) + '"' + (a ? ' checked' : '') +
             '><span>' + esc(x.nom) + '</span></label>' + champMin(x.cs, x.nom) + '</div>';
         }).join('') + '</div>') + '</div>').join('');
@@ -2688,7 +2830,7 @@ V.catalogue = async function () {
     const avecDecl = !!((r.variantesToutes && r.variantesToutes.length) || (r.variantes && r.variantes.length));
     const lignes = r.masque ? [] : (avecDecl ? (r.variantes || []) : ['']);
     const nbRet = (r.variantesRetirees || []).length;
-    return '<div data-q="' + esc(nrm([r.nom, r.sec].concat(r.variantesToutes || r.variantes || []).join(' '))) + '">' + carte(
+    return '<div data-on="' + (r.masque ? 0 : 1) + '" data-q="' + esc(nrm([r.nom, r.sec].concat(r.variantesToutes || r.variantes || []).join(' '))) + '">' + carte(
       '<div class="rang"><div style="flex:1;min-width:0">' +
       '<b' + (r.masque ? ' style="text-decoration:line-through;opacity:.5"' : '') + '>' + esc(r.nom) + '</b>' +
       '<div class="mini">' + esc(r.unite) + (r.decimal === false ? ' · entiers' : ' · demi possible') +
@@ -2726,6 +2868,7 @@ V.catalogue = async function () {
     }).join('');
 
   let partie = STATE.cataloguePartie === 'sec' ? 'sec' : 'froid';
+  let filtre = ['on', 'off'].indexOf(STATE.catalogueFiltre) >= 0 ? STATE.catalogueFiltre : 'tous';
 
   /* Une fiche ouverte relit le catalogue en rentrant : les saisies en cours
      seraient perdues sans prévenir. */
@@ -2760,6 +2903,11 @@ V.catalogue = async function () {
           '<span class="tsl">' + x[1] + '</span><small>' + x[2] + '</small></button>').join('') +
       '</div>' +
       '<input type="search" id="ct-rech" placeholder="Chercher un produit" autocomplete="off" aria-label="Chercher un produit">' +
+      /* Filtre de la gamme : tout, ce que la boutique vend, ce qu'elle a retiré. */
+      '<div class="tseg" id="ct-filtre" style="margin-top:8px">' +
+      [['tous', 'Toute la gamme'], ['on', 'Activés'], ['off', 'Désactivés']].map(x =>
+        '<button class="' + (x[0] === filtre ? 'on' : '') + '" data-filtre="' + x[0] + '"><span class="tsl">' + x[1] + '</span></button>').join('') +
+      '</div>' +
       '<div id="ct-corps">' + (partie === 'froid' ? blocFroid() : blocSec()) + '</div>' +
       '<div class="cat-barre" id="ct-barre" hidden><span id="ct-nb"></span>' +
       '<button class="btn clair sm" id="ct-annul">Annuler</button>' +
@@ -2778,6 +2926,7 @@ V.catalogue = async function () {
       const k = i.dataset.act;
       if (i.checked === actifInit(k)) delete brouillon.actif[k]; else brouillon.actif[k] = i.checked;
       i.closest('.cat-ligne').classList.toggle('off', !i.checked);
+      i.closest('.cat-ligne').dataset.on = i.checked ? '1' : '0';
       majBarre();
     });
     $$('[data-metro]').forEach(i => i.onchange = () => {
@@ -2785,13 +2934,25 @@ V.catalogue = async function () {
       if (i.checked === metroInit(k)) delete brouillon.metro[k]; else brouillon.metro[k] = i.checked;
       majBarre();
     });
-    $('#ct-rech').oninput = e => {
-      const q = nrm(e.target.value.trim());
-      $$('#ct-corps [data-q]').forEach(r => { r.style.display = !q || r.dataset.q.indexOf(q) >= 0 ? '' : 'none'; });
+    /* Recherche et filtre ensemble. Une ligne sans data-on (prix des bacs)
+       n'est ni activée ni désactivée : elle ne s'affiche qu'avec « Toute la gamme ». */
+    const filtrer = () => {
+      const q = nrm($('#ct-rech').value.trim());
+      $$('#ct-corps [data-q]').forEach(r => {
+        const okF = filtre === 'tous' || r.dataset.on === (filtre === 'on' ? '1' : '0');
+        r.style.display = okF && (!q || r.dataset.q.indexOf(q) >= 0) ? '' : 'none';
+      });
       $$('#ct-corps .cat-groupe, #ct-corps .card.solide').forEach(g => {
-        g.style.display = !q || $$('[data-q]', g).some(r => r.style.display !== 'none') ? '' : 'none';
+        g.style.display = (!q && filtre === 'tous') || $$('[data-q]', g).some(r => r.style.display !== 'none') ? '' : 'none';
       });
     };
+    $('#ct-rech').oninput = filtrer;
+    $$('[data-filtre]').forEach(b => b.onclick = () => {
+      filtre = STATE.catalogueFiltre = b.dataset.filtre;
+      $$('[data-filtre]').forEach(x => x.classList.toggle('on', x === b));
+      filtrer();
+    });
+    filtrer();
     $('#ct-annul').onclick = () => {
       brouillon.prix = {}; brouillon.min = {}; brouillon.actif = {}; brouillon.metro = {};
       enCours = false;
@@ -3206,19 +3367,90 @@ function voirInventaire(h, partie) {
    chambre froide + dernier du sec, chacun à ses prix du jour. Montrée sur
    l'écran Inventaire et sur la tour de contrôle (sans aller la générer).
    « bouton » ajoute un lien vers l'inventaire et son export. '' sans valeur. */
-function carteValeurStock(precedent, secPrec, bouton) {
-  const vf = precedent ? valeurStock(precedent.lignes, precedent.prix) : { total: 0, sansPrix: 0 };
-  const vs = secPrec ? valeurStock(secPrec.lignes, secPrec.prix) : { total: 0, sansPrix: 0 };
-  if (!(vf.total + vs.total > 0)) return '';
-  const sp = vf.sansPrix + vs.sansPrix;
-  return carte('<div class="ch"><h2>Valeur du stock actuel</h2></div>' +
-    '<div class="kpi" style="margin-top:6px"><div class="v">' + eur(vf.total + vs.total) + ' HT</div></div>' +
-    '<div class="mini">Chambre froide ' + eur(vf.total) + (precedent ? ' (' + esc(fmtDC(precedent.jour)) + ')' : '') +
-    ' · Sec ' + eur(vs.total) + (secPrec ? ' (' + esc(fmtDC(secPrec.jour)) + ')' : '') +
-    (sp ? ' · ' + sp + ' ' + accord(sp, 'produit compté', 'produits comptés') + ' sans prix' : '') +
-    '</div>' +
-    (bouton ? '<button class="btn clair sm" style="margin-top:10px" data-valstock>Détail et export</button>' : ''),
-    'solide');
+/* Stock du jour, par zone, pour la valeur : chambre froide = stock réel
+   (dernier comptage + livraisons confirmées − ouvertures − pertes), sans les
+   familles comptées au sec ; sec = dernier comptage + livraisons confirmées
+   depuis. null si illisible : la carte retombe sur les comptages. */
+async function stockDuJourParZone(secPrec, articles, secAttendu) {
+  try {
+    const a = articles || (await stockReel()).articles;
+    const froid = {};
+    Object.keys(a || {}).forEach(c => { if (!articleEstSec(c)) froid[c] = a[c]; });
+    /* Chantilly, coulis, toppings : livrés et ouverts dans le journal du
+       stock, pas dans celui du sec. qteSec les lit là, comme l'écran Stock. */
+    const att = (secAttendu || await stockSecAttendu(secPrec)).lignes || {};
+    const sec = {};
+    /* Deux lignes d'une même saveur (« Café » et un ancien « cafe ») mènent
+       au même stock vivant : il n'est compté qu'une fois. */
+    const vus = new Set();
+    Object.keys(att).forEach(c => {
+      const v = typeof cleVivanteSec === 'function' ? cleVivanteSec(c, att) : null;
+      if (v && vus.has(v)) { sec[c] = 0; return; }
+      if (v) vus.add(v);
+      sec[c] = qteSec(c, a, att);
+    });
+    return { froid: froid, sec: sec };
+  } catch (e) { return null; }
+}
+
+function carteValeurStock(precedent, secPrec, bouton, duJour) {
+  const vfC = precedent ? valeurStock(precedent.lignes, precedent.prix) : { total: 0, sansPrix: 0 };
+  const vsC = secPrec ? valeurStock(secPrec.lignes, secPrec.prix) : { total: 0, sansPrix: 0 };
+  /* Valeur du jour : les quantités bougent avec les livraisons et les
+     sorties, aux prix du comptage (ceux du jour pour un article nouveau).
+     Une zone jamais comptée reste « Pas encore comptée ». */
+  const vf = duJour && precedent ? valeurStock(duJour.froid, precedent.prix) : vfC;
+  const vs = duJour && secPrec ? valeurStock(duJour.sec, secPrec.prix) : vsC;
+  const compte = { 'vs-froid': vfC, 'vs-sec': vsC };
+  const total = vf.total + vs.total;
+  if (!(total > 0)) return '';
+  /* Une tuile par zone : sous-total, date du comptage, part du total et
+     produits sans prix. Froid en pistacchio, sec en marron (charte). */
+  /* Parts arrondies une fois : la seconde complète à 100 %. */
+  const partF = Math.round(vf.total / total * 100);
+  const zone = (cls, nom, v, inv, part) => {
+    /* Comptée : la tuile ouvre le détail de ce comptage (lierValeurStock). */
+    return '<div class="vs-zone ' + cls + '"' + (inv ? ' data-vszone="' + (cls === 'vs-sec' ? 'sec' : 'froid') +
+      '" role="button" tabindex="0" aria-label="Détail ' + nom + '"' : '') + '><span class="vs-nom">' + nom +
+      (inv ? '<span class="vs-go" aria-hidden="true">›</span>' : '') + '</span>' +
+      (inv ? '<b class="vs-v">' + eur(v.total) + '</b>' +
+        (duJour
+          ? '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' : ' + eur(compte[cls].total) +
+            ' · <span class="vs-p">' + part + '\u00a0%</span></span>'
+          : '<span class="vs-d">Compté le ' + esc(fmtDC(inv.jour)) + ' · <span class="vs-p">' + part + '\u00a0%</span></span>') +
+        (v.sansPrix ? '<span class="vs-sp">' + v.sansPrix + ' ' +
+          accord(v.sansPrix, 'produit sans prix', 'produits sans prix') + '</span>' : '')
+        : '<b class="vs-v vs-vide">Pas encore compté</b>') + '</div>';
+  };
+  const pf = Math.round(vf.total / total * 1000) / 10;
+  return carte('<div class="vstock"><div class="ch"><h2>Valeur du stock</h2></div>' +
+    '<div class="vs-total"' + (bouton ? ' data-vstotal role="button" tabindex="0"' : '') +
+      '><span class="vs-nom">' + (duJour ? 'Total HT, stock du jour' : 'Total HT') + '</span><b>' + eur(total) + '</b></div>' +
+    '<div class="vs-barre" role="img" aria-label="Chambre froide ' + partF + ' %, sec ' +
+      (100 - partF) + ' %"><i class="vs-f" style="width:' + pf + '%"></i><i class="vs-s"></i></div>' +
+    '<div class="vs-zones">' + zone('vs-froid', 'Chambre froide', vf, precedent, partF) +
+      zone('vs-sec', 'Sec', vs, secPrec, 100 - partF) + '</div>' +
+    (bouton ? '<button class="btn clair sm" style="margin-top:12px" data-valstock>Détail et export</button>' : '') +
+    '</div>', 'solide');
+}
+
+/* Chiffres de la carte « Valeur du stock » : une zone ouvre le détail de son
+   dernier comptage (produits, quantités, valeurs, export) ; le total, quand
+   la carte a son bouton, mène à l'Inventaire comme « Détail et export ». */
+function lierValeurStock(racine, precedent, secPrec) {
+  if (!racine) return;
+  const clavier = (el, f) => { el.onclick = f;
+    el.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } }; };
+  racine.querySelectorAll('[data-vszone]').forEach(el => {
+    const p = el.dataset.vszone, h = p === 'sec' ? secPrec : precedent;
+    /* Le sec se range par le catalogue de la boutique : chargé avant. */
+    if (h) clavier(el, async () => {
+      if (p === 'sec' && typeof chargerCatalogueSec === 'function') { try { await chargerCatalogueSec(); } catch (e) {} }
+      voirInventaire(h, p);
+    });
+  });
+  const go = racine.querySelector('[data-valstock]'), tot = racine.querySelector('[data-vstotal]');
+  if (go && tot) clavier(tot, () => go.click());
 }
 
 V.inventaire = async function () {
@@ -3587,7 +3819,8 @@ V.inventaire = async function () {
   const listeSec = () => blocSec() ||
     '<p class="mini" style="margin-top:12px">Aucun produit ne correspond à « ' + esc(recherche) + ' ».</p>';
 
-  const valeurTotale = estManager ? carteValeurStock(precedent, secPrec) : '';
+  const valeurTotale = estManager
+    ? carteValeurStock(precedent, secPrec, false, await stockDuJourParZone(secPrec, articles, secAttendu)) : '';
 
   /* Liaisons des lignes (repli, fiche « ? », saisie du sec), dans tout l'écran
      ou seulement dans la liste du sec refaite par la recherche. */
@@ -3635,6 +3868,7 @@ V.inventaire = async function () {
             '<div style="flex:1;min-width:0"><b>À confirmer par un manager</b>' +
             '<p>Compté le ' + esc(fmtD(enAttente.jour)) + ' à ' + heure(enAttente.at) + ' par ' + esc(enAttente.par || '—') +
             '. ' + esc(resumes[partie]) + ' Le stock réel ne change qu’à la confirmation.</p></div>' +
+            '<button class="btn clair sm" id="inv-detail">Détail</button>' +
             (estManager ? '<button class="btn menthe sm" id="inv-verif">Vérifier</button>' : '') +
             (enAttenteDuJour && !ouvert ? '<button class="btn clair sm" id="inv-rouvrir">Rouvrir</button>' : '') +
             '</div>'
@@ -3725,9 +3959,12 @@ V.inventaire = async function () {
       const liste = (p === 'froid' ? historique : historiqueSec).slice().reverse();
       if (liste[+i]) voirInventaire(liste[+i], p);
     });
+    lierValeurStock($('#page'), precedent, secPrec);
 
     const bVerif = $('#inv-verif');
     if (bVerif) bVerif.onclick = () => verifierInventaire(partie);
+    const bDetail = $('#inv-detail');
+    if (bDetail) bDetail.onclick = () => verifierInventaire(partie, true);
 
     const bRouvrir = $('#inv-rouvrir');
     /* Le comptage en attente n'a pas touché le stock : on le rouvre tel quel. */
@@ -4078,7 +4315,7 @@ async function bacsArmoire() {
   return ev.filter(e => e && e.t === 'entree' && e.id && !sortis.has(e.id) &&
                        /^\d{4}-\d{2}-\d{2}$/.test(e.j))
     .map(e => {
-      const limite = new Date(new Date(e.j + 'T08:00:00').getTime() + heures * 3600e3);
+      const limite = limiteDLC(e.j, heures);
       return { id: e.id, cle: e.c, lot: e.l || '', jour: e.j, at: e.a,
                limite: isoOf(limite), resteH: Math.round((limite - Date.now()) / 3600e3) };
     })
@@ -4141,6 +4378,16 @@ V.lots = async function () {
   Object.keys(parPartie).forEach(k => parPartie[k] = parPartie[k].slice(-40).reverse());
   const partie = STATE.lotsPartie === 'sec' ? 'sec' : 'froid';
   const ouvertures = parPartie[partie];
+  /* Par défaut, seuls les produits encore là : ouverts, ni finis ni jetés
+     (même source que le Frigo, calculFIFO). Un produit à DLC dépassée reste
+     listé tant qu'il n'est pas retiré (sauf vieux lot expiré avant le mois
+     précédent, caché comme au Frigo). L'historique des ouvertures reste à un
+     appui ; le registre imprimé lit « lots: » et n'est pas touché. */
+  const histo = STATE.lotsVue === 'histo';
+  const fifo = await calculFIFO(monthKey(today()), 4).catch(() => []);
+  const enCoursPar = { froid: [], sec: [] };
+  fifo.forEach(f => enCoursPar[fifoEstSec(f) ? 'sec' : 'froid'].push(f));
+  const enCours = enCoursPar[partie];
   const armoire = partie === 'froid' ? await bacsArmoire().catch(() => []) : [];
   const seuilH = (typeof seuilOrangeHeures === 'function')
     ? seuilOrangeHeures((DLC_RULES.gelato || DLC_RULES.defaut).h) : 72;
@@ -4164,9 +4411,10 @@ V.lots = async function () {
 
     '<div class="tseg" style="margin-top:20px">' +
     [['froid', 'Chambre froide'], ['sec', 'Sec']].map(x => {
-      const n = totaux[x[0]];
+      const n = histo ? totaux[x[0]] : enCoursPar[x[0]].length;
       return '<button type="button" class="' + (x[0] === partie ? 'on' : '') + '" data-lpartie="' + x[0] + '">' +
-        '<span class="tsl">' + x[1] + '</span><small>' + n + ' ' + accord(n, 'ouverture') + '</small></button>';
+        '<span class="tsl">' + x[1] + '</span><small>' + n + ' ' +
+        (histo ? accord(n, 'ouverture') : 'en cours') + '</small></button>';
     }).join('') + '</div>' +
 
     /* L'armoire −13 n'accueille que des bacs : elle reste côté chambre froide. */
@@ -4191,8 +4439,28 @@ V.lots = async function () {
         '<p class="cs">Aucun bac noté à l’armoire −13. Scannez un bac et choisissez ' +
         '« Armoire −13 » pour qu’il apparaisse ici.</p>') +
 
-    (ouvertures.length
-      ? '<div class="entete" style="margin-top:20px"><h3>Dernières ouvertures</h3>' +
+    (!histo
+      ? '<div class="entete" style="margin-top:20px"><h3>En cours de consommation</h3>' +
+        '<span class="pousse mini num">' + enCours.length + '</span></div>' +
+        (enCours.length ? '<div class="stack">' + enCours.map(f => {
+          const etat = f.sansDLC ? pastille('ok', 'Congélateur −20 °C · DLC fabricant')
+            : f.c === 'rouge' ? pastille('bad', 'DLC dépassée le ' + fmtDC(f.limite))
+            : pastille(f.c === 'orange' ? 'warn' : 'ok', 'Jusqu’au ' + fmtDC(f.limite));
+          return '<div class="lotl">' +
+            '<span class="invn">' + esc(f.nom) +
+            '<small>' + esc(['ouvert le ' + fmtDC(f.ouv), f.taille ? f.taille + ' L' : '',
+                             f.par ? 'par ' + f.par : ''].filter(Boolean).join(' · ')) + '</small></span>' +
+            '<span class="invc">' + etat + '<br>' + esc(f.lot || '—') + '</span></div>';
+        }).join('') + '</div>'
+          : '<p class="cs">' + (partie === 'sec' ? 'Aucun produit sec' : 'Aucun produit de chambre froide') +
+            ' en cours. Un produit déclaré fini ou jeté depuis le Frigo sort de cette liste.</p>') +
+        '<button type="button" class="btn clair bloc" id="lo-histo" style="margin-top:14px">' +
+        'Voir l’historique des ouvertures (' + totaux[partie] + ')</button>'
+      : '<button type="button" class="btn clair bloc" id="lo-cours" style="margin-top:20px">' +
+        'Revenir aux produits en cours</button>') +
+
+    (!histo ? '' : ouvertures.length
+      ? '<div class="entete" style="margin-top:20px"><h3>Historique des ouvertures</h3>' +
         '<span class="pousse mini num">' + ouvertures.length + '</span></div>' +
         '<div class="stack">' + ouvertures.map(m => {
           const a = litArticle(m.cle);
@@ -4217,6 +4485,8 @@ V.lots = async function () {
   $$('[data-lpartie]').forEach(b => b.onclick = () => {
     STATE.lotsPartie = b.dataset.lpartie; rendre('lots');
   });
+  if ($('#lo-histo')) $('#lo-histo').onclick = () => { STATE.lotsVue = 'histo'; rendre('lots'); };
+  if ($('#lo-cours')) $('#lo-cours').onclick = () => { STATE.lotsVue = null; rendre('lots'); };
 
   /* « Valider et scanner le suivant » : la prise de vue repart après chaque
      ouverture confirmée. Le drapeau enchainer n'était lu par personne : le
@@ -4266,7 +4536,7 @@ async function bacsVitrine() {
     /* Un bac dont la DLC est dépassée n'est pas proposé : il doit passer par
        « Jeter » du Frigo (perte ou fini), pas disparaître en « fini ». */
     const h = (DLC_RULES[regleDLC(k.slice(2), 'g')] || DLC_RULES.defaut).h;
-    if (new Date(v.ouv + 'T08:00:00').getTime() + h * 3600e3 < Date.now()) return null;
+    if (limiteDLC(v.ouv, h).getTime() < Date.now()) return null;
     return { cle: k, parfum: k.slice(2), lot: v.lot, ouv: v.ouv, at: v.at || '', mois: src[k] };
   }).filter(Boolean).sort((a, b) => a.parfum.localeCompare(b.parfum, 'fr'));
 }
@@ -4282,7 +4552,7 @@ function confirmerOuverture(r) {
        choisit Macarons, le même mot sera cherché dans leurs saveurs. */
     let famille = r.familleDetectee || '';
     let parfum  = r.parfum || '';
-    let taille  = r.volume || FOURNISSEUR.tailleParDefaut;
+    let taille  = r.volume || FOURNISSEUR.tailleScan || FOURNISSEUR.tailleParDefaut;
     /* Si le lot a la forme des macarons — L + 4 chiffres + lettre — on
        présélectionne les macarons ; si c'est la forme Amorino, une glace. */
     if (!famille && r.lot) {
@@ -4329,6 +4599,8 @@ function confirmerOuverture(r) {
        showSheet, qui seul branche [data-fermer] — le bouton ne faisait rien. */
     const annuler = () => { fini = true; closeSheet(); resolve(false); };
     let enCours = false;
+    /* Bac déjà averti « moins de 7 h à l'armoire » : le second appui passe. */
+    let avertiArmoire = '';
     /* Feuille refermée par le voile, Échap ou le retour du téléphone : seul
        le bouton Annuler répondait, et l'appelant attendait pour toujours —
        en mode chaîne, la liste des ouvertures ne se redessinait plus. */
@@ -4526,6 +4798,18 @@ function confirmerOuverture(r) {
             !(/^\d{4}-\d{2}-\d{2}$/.test(jourM13) && jourM13 <= today())) {
           return toast('Indiquez la date de sortie du −20', 'erreur');
         }
+        /* Fiche f04 : au moins 7 h à l'armoire −13 avant la vitrine, sinon la
+           glace est trop dure. Rappel, pas blocage : un second appui passe
+           (même principe que la température à la réception). */
+        const b7 = dest === 'vitrine' ? bacArmoire() : null;
+        /* Heure dans le futur (iPad qui avance) : comptée comme 0 h. */
+        const depuis = b7 && b7.at ? Math.max(0, (Date.now() - new Date(b7.at).getTime()) / 3600e3) : NaN;
+        if (b7 && !isNaN(depuis) && depuis < 7 && avertiArmoire !== b7.id) {
+          avertiArmoire = b7.id;
+          const hh = Math.floor(depuis), mm = Math.floor((depuis - hh) * 60);
+          return toast('À l’armoire depuis ' + hh + ' h ' + String(mm).padStart(2, '0') +
+            ' seulement (7 h minimum). Validez encore pour forcer.', 'erreur');
+        }
       }
       /* Le bac repris de l'armoire garde le lot noté à son entrée. */
       const bA = bacArmoire();
@@ -4620,6 +4904,7 @@ function confirmerOuverture(r) {
       await ajouterMouvement('ouverture', cle, 1, { lot: lot, famille: fam.id, parfum: parfum });
       /* Traçabilité : on rouvre sur l'onglet de ce qui vient d'être ouvert. */
       STATE.lotsPartie = articleEstSec(cle) ? 'sec' : 'froid';
+      STATE.lotsVue = null;
 
       /* Le frigo virtuel lit la clé « lots: », pas le journal de stock : sans
          cette écriture il restait désespérément vide alors que l'équipe scannait
