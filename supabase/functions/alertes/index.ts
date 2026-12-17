@@ -159,10 +159,6 @@ async function prendrePlace(site: string, sorte: string, plafond: number) {
 }
 const rendrePlace = (site: string, id: string) =>
   rest('alertes_sms?site=eq.' + enc(site) + '&id=eq.' + enc(id), { method: 'DELETE' }).catch(() => {});
-async function placesPrises(site: string, sorte: string) {
-  const r = await rest('alertes_sms?site=eq.' + enc(site) + '&id=like.' + enc(sorte + ':' + maintenant().jour + ':*') + '&select=id');
-  return r.ok ? ((await r.json()) as unknown[]).length : 0;
-}
 
 /* Une panne passagère du fournisseur rend la place : elle ne consomme pas
    le plafond. Plafond atteint : l'alerte reste marquée partie (pas de relance). */
@@ -214,14 +210,14 @@ async function actionSms(site: string, b: any) {
   /* Dix codes faux par jour, puis plus rien, même le bon : deviner un code à
      4 chiffres devient impossible. Vérifié avant le code, pour ne rien
      révéler une fois bloqué. */
-  if ((await placesPrises(site, 'code')) >= ESSAIS_CODE) {
-    return reponse(429, { erreur: 'Trop de codes faux aujourd’hui' });
-  }
+  /* La place est prise AVANT de vérifier le code : une rafale de requêtes
+     ne peut pas essayer plus de dix codes. Un bon code rend sa place. */
+  const place = await prendrePlace(site, 'code', ESSAIS_CODE);
+  if (!place) return reponse(429, { erreur: 'Trop de codes faux aujourd’hui' });
   const e = await managerVerifie(site, b.employe, b.pin);
-  if (!e) {
-    await prendrePlace(site, 'code', ESSAIS_CODE);
-    return reponse(403, { erreur: 'Code manager incorrect' });
-  }
+  if (!e) return reponse(403, { erreur: 'Code manager incorrect' });
+  await rendrePlace(site, place);
+
   const avant = (await lireDonnee('alertes_sms', site, 'reglage')) || {};
   if (b.action === 'sms-essai') {
     if (!avant.numero) return reponse(400, { erreur: 'Aucun numéro enregistré' });
