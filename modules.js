@@ -206,11 +206,67 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
           doit alerter comme le reste. */
        (await receptionsEnAttente()).forEach(r => (r.lignes || []).forEach((x, i) => l.push({
          id: r.id + '|' + i, cle: x.cle, produit: x.produit + ' (à confirmer)', qte: x.qte,
-         unite: '', lot: x.lot || '', dlc: x.dlc || '', recuLe: r.jour, attente: true })));
+         unite: '', lot: x.lot || '', dlc: x.dlc || '', recuLe: r.jour, attente: true, famille: x.famille || '' })));
        return l;
      }
      const l = await DB.get('stock:ferme', []);
      return l.filter(x => !x.ouvert && !x.jete);
+   }
+
+   /* Écran Réception : TOUT le stock fermé, froid et sec séparés.
+      stockFerme() ne garde que les lots à DLC connue (il sert aux alertes) :
+      le stock compté à l'inventaire sans réception tracée, et tout le sec,
+      n'y figuraient pas. On ajoute ici le reste du stock du jour (sans DLC)
+      et le stock attendu du sec (dernier comptage + livraisons depuis). */
+   async function stockFermeParLieu() {
+     const lots = await stockFerme();
+     const froid = [], sec = [];
+     const estSec = c => /^sec\|/.test(String(c || '')) || (typeof articleEstSec === 'function' && articleEstSec(c));
+     const enLots = {};
+     lots.forEach(a => {
+       (a.famille === 'sec' || estSec(a.cle) ? sec : froid).push(a);
+       if (!a.attente && a.cle) enLots[a.cle] = num(enLots[a.cle]) + num(a.qte);
+     });
+     /* Même lecture que la carte « Valeur du stock » : froid = stock réel sans
+        les familles du sec ; sec = comptage + livraisons, chantilly, coulis et
+        toppings lus dans le stock vivant (qteSec). */
+     if (typeof stockDuJourParZone !== 'function') return { froid: froid, sec: sec, partiel: true };
+     if (typeof chargerCatalogueSec === 'function') { try { await chargerCatalogueSec(); } catch (e) {} }
+     let secPrec = null;
+     try { secPrec = await DB.get('stock:sec', null); } catch (e) {}
+     const dz = await stockDuJourParZone(secPrec);
+     /* Stock illisible : on le dit plutôt que de montrer un sec vide. */
+     if (!dz) return { froid: froid, sec: sec, partiel: true };
+     /* La part non couverte par un lot daté s'affiche sans DLC. */
+     Object.keys(dz.froid).forEach(c => {
+       const reste = Math.round((num(dz.froid[c]) - num(enLots[c])) * 1000) / 1000;
+       if (!(reste > 0)) return;
+       froid.push({ id: c + '|sans-dlc', cle: c, produit: libelleArticle(c), qte: reste,
+         unite: litArticle(c).taille ? 'bac' : '', lot: '', dlc: '' });
+     });
+     /* Une ligne du sec suivie à l'ouverture (chantilly…) a ses lots datés
+        sous sa clé de famille : on ne les recompte pas. */
+     const fams = FAMILLES_PRODUIT.filter(f => f.lieu === 'sec' || f.stock === 'sec');
+     const cleVivante = c => {
+       const p = String(c).split('|');
+       const f = fams.filter(x => (x.refSec || x.id) === p[1])[0];
+       if (f && !(f.saveurs && f.saveurs.length)) return cleArticle(f.id, '', '');
+       return typeof cleVivanteSec === 'function' ? cleVivanteSec(c, (secPrec && secPrec.lignes) || dz.sec) : null;
+     };
+     const deduits = new Set();
+     Object.keys(dz.sec).forEach(c => {
+       let q = num(dz.sec[c]);
+       const v = cleVivante(c) || c;
+       if (v && enLots[v] && !deduits.has(v)) { q -= num(enLots[v]); deduits.add(v); }
+       q = Math.round(q * 1000) / 1000;
+       if (!(q > 0)) return;
+       const r = catalogueSec().filter(x => typeof x === 'object' && x.id === String(c).split('|')[1])[0];
+       sec.push({ id: c, cle: c, produit: libelleSec(c), qte: q, unite: (r && r.unite) || '', lot: '', dlc: '' });
+     });
+     /* DLC la plus proche d'abord, puis le reste par ordre alphabétique. */
+     const tri = (a, b) => (a.dlc ? 0 : 1) - (b.dlc ? 0 : 1) ||
+       String(a.dlc).localeCompare(String(b.dlc)) || String(a.produit).localeCompare(String(b.produit), 'fr');
+     return { froid: froid.sort(tri), sec: sec.sort(tri), partiel: false };
    }
    
    async function alertesDLC() {
@@ -411,11 +467,77 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      await DB.set(CLE_RECEPTION_ATTENTE, liste);
      return true;
    }
+   /* Historique : l'écran ne montrait que « Reçu aujourd'hui ». Chaque
+      réception est pourtant gardée par jour (« reception:<jour> ») : on relit
+      les 30 jours précédents, par paquets de cinq (Wi-Fi lent). */
+   let _histoJeton = 0;
+   async function historiqueReceptions() {
+     const jeton = ++_histoJeton;
+     const jours = [];
+     for (let i = 1; i <= 30; i++) jours.push(addD(today(), -i));
+     showSheet('<h2 id="sheet-titre">Historique des réceptions</h2><p class="sub" id="rh-sub">Chargement…</p>');
+     /* Lot de lectures : hors rendu, prelire ne fait rien sans lui. */
+     const lot = typeof DB.ouvrirLot === 'function' ? DB.ouvrirLot() : null;
+     const lus = [];
+     let attente = [];
+     try {
+       if (typeof DB.prelire === 'function') DB.prelire(jours.map(d => 'reception:' + d).concat([CLE_RECEPTION_ATTENTE]));
+       attente = await DB.get(CLE_RECEPTION_ATTENTE, []).catch(() => []);
+       for (let i = 0; i < jours.length; i += 5) {
+         lus.push(...await Promise.all(jours.slice(i, i + 5).map(d => DB.get('reception:' + d, []).catch(() => []))));
+       }
+     } finally { if (lot !== null) DB.fermerLot(lot); }
+     if (jeton !== _histoJeton) return;   // rouvert entre-temps : seul le dernier affiche
+     /* Même statut que « Reçu aujourd'hui » : stock à confirmer, écarté. */
+     const traite = {};
+     (attente || []).forEach(x => { if (x && x.id) traite[x.id] = x.traite || 'attente'; });
+     const statut = r => r.refuse ? pastille('bad', 'Refusée')
+       : traite[r.id] === 'attente' ? pastille('warn', 'Stock à confirmer')
+       : traite[r.id] && traite[r.id] !== 'confirmee' ? pastille('warn', 'Stock écarté')
+       : pastille('ok', 'Conforme');
+     const blocs = jours.map((d, i) => ({ d: d, l: (lus[i] || []).filter(r => r && typeof r === 'object') }))
+       .filter(x => x.l.length);
+     const type = r => r.type === 'sec' ? 'Sec, sans sonde'
+       : (r.type === 'mixte' ? 'Froid et sec' : 'Froid') + ' · sonde ' + (r.temp === '' || r.temp === undefined ? '—' : esc(r.temp) + ' °C');
+     const html = blocs.length ? blocs.map(x =>
+       '<div class="entete"><h4>' + fmtD(x.d) + '</h4><span class="pousse mini num">' + x.l.length + ' ' + accord(x.l.length, 'bon') + '</span></div>' +
+       '<div class="stack">' + x.l.map(r => {
+         const lignes = r.lignes || [];
+         return carte('<div class="rang"><div style="flex:1;min-width:0"><b>' + esc(r.fournisseur || '—') + ' · ' + esc(r.numero || 'sans n°') + '</b>' +
+           '<div class="mini">' + type(r) + ' · ' + esc(r.par || '—') + (r.at ? ' à ' + heure(r.at) : '') + '</div></div>' +
+           statut(r) + '</div>' +
+           (lignes.length ? '<details style="margin-top:8px"><summary class="mini">' + lignes.length + ' ' + accord(lignes.length, 'référence') + '</summary>' +
+             '<div class="dense"><div class="dense-scroll">' + lignes.map(l =>
+               '<div class="dl"><span class="c1">' + esc(l.produit || '') + (l.lot ? ' · ' + esc(l.lot) : '') + '</span>' +
+               '<span class="c w num">' + esc(l.qte === undefined ? '' : l.qte) + '</span>' +
+               '<span class="c ww">' + (l.dlc ? fmtDC(l.dlc) : '—') + '</span></div>').join('') + '</div></div></details>' : ''),
+           r.refuse ? 'corail' : 'menthe');
+       }).join('') + '</div>').join('')
+       : vide('🗂️', 'Aucune réception sur les 30 derniers jours.');
+     const sub = document.getElementById('rh-sub');
+     if (!sub) return;   // feuille fermée entre-temps
+     sub.textContent = 'Les 30 jours précédents. Les réceptions du jour sont sur l’écran.';
+     sub.insertAdjacentHTML('afterend', html);
+   }
+
    V.reception = async function () {
      const j = STATE.jour;
      const recus = (await DB.get('reception:' + j, []));
-     const ferme = await stockFerme();
+     const ferme = await stockFermeParLieu();
      const enAttente = await receptionsEnAttente();
+     /* Lecture plus longue : l'utilisateur a pu changer d'écran entre-temps. */
+     if (STATE.view !== 'reception') return;
+     const nFerme = ferme.froid.length + ferme.sec.length;
+     const tableFerme = (titre, l) =>
+       '<div class="entete"><h4>' + titre + '</h4><span class="pousse mini num">' + l.length + ' ' + accord(l.length, 'article') + '</span></div>' +
+       (l.length
+         ? '<div class="dense"><div class="dense-h"><span class="c1">Produit</span>' +
+           '<span class="c w">Qté</span><span class="c ww">DLC</span></div><div class="dense-scroll">' +
+           l.map(a =>
+             '<div class="dl"><span class="c1">' + esc(a.produit) + (a.lot ? ' · ' + esc(a.lot) : '') + '</span>' +
+             '<span class="c w num">' + a.qte + ' ' + esc(a.unite ? accord(a.qte, a.unite) : '') + '</span>' +
+             '<span class="c ww">' + (a.dlc ? fmtDC(a.dlc) : '—') + '</span></div>').join('') + '</div></div>'
+         : '<p class="mini">Rien en stock.</p>');
    
      $('#page').innerHTML =
        bandeauReceptions(enAttente) +
@@ -434,17 +556,17 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
                r.refuse ? 'corail' : 'menthe')).join('') + '</div>'
          : '') +
    
-       '<div class="entete"><h3>Stock fermé</h3><span class="pousse mini num">' + ferme.length + ' ' + accord(ferme.length, 'article') + '</span></div>' +
-       (ferme.length
-         ? '<div class="dense"><div class="dense-h"><span class="c1">Produit</span>' +
-           '<span class="c w">Qté</span><span class="c ww">DLC</span></div><div class="dense-scroll">' +
-           ferme.slice().sort((a, b) => String(a.dlc).localeCompare(String(b.dlc))).map(a =>
-             '<div class="dl"><span class="c1">' + esc(a.produit) + (a.lot ? ' · ' + esc(a.lot) : '') + '</span>' +
-             '<span class="c w num">' + a.qte + ' ' + esc(a.unite ? accord(a.qte, a.unite) : '') + '</span>' +
-             '<span class="c ww">' + (a.dlc ? fmtDC(a.dlc) : '—') + '</span></div>').join('') + '</div></div>'
-         : vide('📦', 'Aucun article en stock fermé.'));
+       '<button class="btn clair bloc" id="rc-histo" style="margin-top:12px">Historique des réceptions (30 jours)</button>' +
+
+       '<div class="entete"><h3>Stock fermé</h3><span class="pousse mini num">' + nFerme + ' ' + accord(nFerme, 'article') + '</span></div>' +
+       (nFerme
+         ? tableFerme('Froid', ferme.froid) + tableFerme('Sec', ferme.sec) +
+           '<p class="mini">DLC « — » : compté à l’inventaire sans réception datée.</p>'
+         : vide('📦', 'Aucun article en stock fermé.')) +
+       (ferme.partiel ? '<p class="mini">Stock du jour illisible : seuls les lots datés sont affichés.</p>' : '');
    
      const bv = $('#rc-verif'); if (bv) bv.onclick = verifierReceptions;
+     $('#rc-histo').onclick = historiqueReceptions;
      $('#scan-bl').onclick = async () => {
        const r = await scannerPhoto('bl');
        if (!r) return;
