@@ -428,7 +428,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
          ? '<div class="entete"><h3>Reçu aujourd’hui</h3></div><div class="stack">' + recus.map(r =>
              carte('<div class="rang">' +
                '<div style="flex:1;min-width:0"><b>' + esc(r.fournisseur) + ' · ' + esc(r.numero) + '</b>' +
-               '<div class="mini">' + r.lignes.length + ' ' + accord(r.lignes.length, 'référence') + ' · sonde ' + (r.temp === '' ? '—' : r.temp + ' °C') +
+               '<div class="mini">' + r.lignes.length + ' ' + accord(r.lignes.length, 'référence') + (r.type === 'sec' ? ' · sec, sans sonde' : ' · sonde ' + (r.temp === '' ? '—' : r.temp + ' °C')) +
                ' · ' + esc(r.par) + ' à ' + heure(r.at) + '</div></div>' +
                (r.refuse ? pastille('bad', 'Refusée') : enAttente.some(x => x.id === r.id) ? pastille('warn', 'Stock à confirmer') : pastille('ok', 'Conforme')) + '</div>',
                r.refuse ? 'corail' : 'menthe')).join('') + '</div>'
@@ -452,6 +452,8 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      };
      $('#saisie-bl').onclick = () => formulaireReception({ fournisseur:FOURNISSEUR.nom, numero:'', lignes:[] });
    
+     const TYPES_LIVRAISON = [
+       { id:'froid', label:'❄️ Froid' }, { id:'sec', label:'📦 Sec' }, { id:'mixte', label:'❄️ + 📦 Froid et sec' }];
      function formulaireReception(bl) {
        showSheet(
          '<h2 id="sheet-titre">Contrôle à réception</h2>' +
@@ -459,8 +461,14 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
          '<div class="grid g2">' +
          '<div class="champ"><label class="f">Fournisseur</label><input type="text" id="rc-f" value="' + esc(bl.fournisseur) + '"></div>' +
          '<div class="champ"><label class="f">N° de bon</label><input type="text" id="rc-n" value="' + esc(bl.numero) + '"></div></div>' +
-         '<div class="champ" style="margin-top:14px"><label class="f">Température du produit sondé (°C)</label>' +
+         /* Sec et froid séparés : la sonde ne concerne que le froid. Une
+            livraison de sec seul n'a pas de température à prendre. */
+         '<div style="margin-top:14px"><label class="f">Type de livraison</label><div class="chips" id="rc-type">' +
+         TYPES_LIVRAISON.map(x => '<button type="button" class="chip' + (x.id === 'froid' ? ' on' : '') + '" data-type="' + x.id + '">' + x.label + '</button>').join('') +
+         '</div></div>' +
+         '<div class="champ" id="rc-t-champ" style="margin-top:14px"><label class="f" id="rc-t-lib">Température du produit froid sondé (°C)</label>' +
          '<input type="number" step="0.1" id="rc-t" placeholder="Ex. −18"></div>' +
+         '<p class="mini" id="rc-t-sec" style="margin-top:14px;display:none">Livraison de sec : pas de température à prendre.</p>' +
          '<div style="margin-top:14px"><label class="f">Conformités</label><div class="chips" id="rc-c">' +
          RECEPTION.conformites.map(c => '<button type="button" class="chip menthe on" data-c="' + c.id + '">✅ ' + esc(c.label) + '</button>').join('') +
          '</div></div>' +
@@ -477,9 +485,22 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
          controle();
        });
        $('#rc-t').oninput = controle;
-   
+       let type = 'froid';
+       $$('#rc-type [data-type]').forEach(b => b.onclick = () => {
+         type = b.dataset.type;
+         $$('#rc-type [data-type]').forEach(x => x.classList.toggle('on', x === b));
+         $('#rc-t-champ').style.display = type === 'sec' ? 'none' : '';
+         $('#rc-t-sec').style.display = type === 'sec' ? '' : 'none';
+         $('#rc-t-lib').textContent = type === 'mixte' ? 'Température d’un produit froid de la livraison (°C)' : 'Température du produit froid sondé (°C)';
+         sansTempVu = false;
+         controle();
+       });
+       /* Sec : une température tapée avant de changer de type n'est ni
+          contrôlée ni enregistrée. */
+       const tempSaisie = () => type === 'sec' ? '' : $('#rc-t').value;
+
        function controle() {
-         const t = $('#rc-t').value;
+         const t = tempSaisie();
          const tropChaud = t !== '' && num(t) > RECEPTION.tempMax;
          const nonConf = Object.keys(conf).filter(k => !conf[k]);
          $('#rc-alerte').innerHTML = (tropChaud || nonConf.length)
@@ -493,21 +514,24 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
        let ouvre = false, sansTempVu = false;
        $('#rc-ok').onclick = async () => {
          if (ouvre) return;
-         /* Température prise à la sonde : obligatoire pour une livraison de
-            froid (point critique de l'audit). Un second appui passe outre,
-            pour une livraison de sec. */
-         if ($('#rc-t').value === '' && !sansTempVu) {
+         /* Température prise à la sonde : obligatoire dès qu'il y a du froid
+            (point critique de l'audit). Un second appui passe outre (sonde
+            absente) ; le pré-audit le signalera. Sec seul : rien à prendre. */
+         if (type !== 'sec' && $('#rc-t').value === '' && !sansTempVu) {
            sansTempVu = true;
-           return toast('Température non saisie : obligatoire pour le froid. Touchez encore pour continuer sans (livraison de sec)', 'erreur');
+           return toast('Température non saisie : obligatoire pour le froid. Touchez encore pour continuer sans', 'erreur');
          }
+         /* Type et température figés avant l'attente : un changement de type
+            pendant le chargement passerait sans le rappel ci-dessus. */
+         const typeChoisi = type, t = tempSaisie();
          ouvre = true;
          const memo = typeof memoBL === 'function' ? await memoBL() : {};
          if (typeof chargerCatalogueSec === 'function') { try { await chargerCatalogueSec(); } catch (e) {} }
          ouvre = false;
-         const t = $('#rc-t').value;
-         const refuse = (t !== '' && num(t) > RECEPTION.tempMax) || Object.keys(conf).some(k => !conf[k]);
+         const refuseConf = Object.keys(conf).some(k => !conf[k]);
+         const refuse = (t !== '' && num(t) > RECEPTION.tempMax) || refuseConf;
          lignesReception({ fournisseur:$('#rc-f').value.trim(), numero:$('#rc-n').value.trim(),
-                           temp:t, conf:conf, refuse:refuse, lignes:bl.lignes }, memo);
+                           type:typeChoisi, temp:t, conf:conf, refuse:refuse, refuseConf:refuseConf, lignes:bl.lignes }, memo);
        };
      }
    
@@ -578,7 +602,16 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
             qu'elle soit saisie plutôt qu'enregistrée à 1 par défaut. */
          produit:l.parfum || l.ref || '', ref:l.ref || '', lu:l.parfum || l.ref || '', qte:l.bacs || '', unite:l.unite || 'bac', lot:l.lot || '', lotCorrige:!!l.lotCorrige, qteDouteuse:!!l.qteDouteuse, tailleDeduite:!!l.tailleDeduite, dlc:'', taille:l.taille || ''
        }));
-       if (!lignes.length) lignes.push({ produit:'', qte:1, unite:'bac', lot:'', dlc:'' });
+       /* Livraison déclarée sec seul : les lignes partent au sec. Une ligne
+          remise au froid (ou un article de froid reconnu) fait apparaître la
+          température ici : pas de froid reçu sans sonde. */
+       const secSeul = bl.type === 'sec';
+       const froidDansSec = () => secSeul && lignes.some(l => String(l.produit || '').trim() && (l.lieu || 'froid') !== 'sec');
+       let sansTemp2Vu = false;
+       const nouvelleLigne = () => secSeul ? { produit:'', qte:1, unite:'unité', lot:'', dlc:'', lieu:'sec' }
+                                           : { produit:'', qte:1, unite:'bac', lot:'', dlc:'' };
+       if (secSeul) lignes.forEach(l => { l.lieu = 'sec'; });
+       if (!lignes.length) lignes.push(nouvelleLigne());
        /* Référence déjà confirmée par un manager : l'article appris remplace
           le nom lu, souvent abîmé (voir apprendreBL). */
        /* Sec : référence Amorino connue (CODES_AMORINO) ou déjà confirmée
@@ -610,6 +643,12 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
          if (!((a.vu || 1) >= 2 || !parfumDepuisDesignation(l.lu))) return;
          const art = litArticle(a.cle);
          l.appris = a.cle;
+         /* Article de froid déjà confirmé : il reste au froid, même sur un
+            bon déclaré sec (la température sera alors demandée). */
+         if (secSeul) {
+           const fa = FAMILLES_PRODUIT.filter(f => f.id === art.famille)[0];
+           if (!fa || !(fa.lieu === 'sec' || fa.stock === 'sec')) l.lieu = 'froid';
+         }
          l.produit = l.lu = libelleArticle(a.cle);
          if (art.taille) { l.taille = art.taille; l.tailleDeduite = false; }
        });
@@ -622,11 +661,17 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
            '<h2 id="sheet-titre">Produits entrants</h2>' +
            '<p class="sub">' + esc(bl.fournisseur) + ' · ' + esc(bl.numero) +
            (bl.refuse ? ' · <b style="color:var(--corail-d)">livraison refusée</b>' : '') + '</p>' +
+           (froidDansSec()
+             ? '<div class="alerte warn" style="margin-bottom:12px"><span class="ai">❄️</span><div><b>Produit de froid dans cette livraison</b>' +
+               '<p>Elle sera enregistrée « froid et sec ». Sondez un produit froid.</p>' +
+               '<div class="champ" style="margin-top:8px"><label class="f">Température du produit froid sondé (°C)</label>' +
+               '<input type="number" step="0.1" id="rl-t" value="' + esc(bl.temp) + '" placeholder="Ex. −18"></div></div></div>'
+             : '') +
            '<div class="stack">' + lignes.map((l, i) =>
              '<div class="card plat"><div class="champ"><label class="f">Produit</label>' +
-             '<div class="chips" style="margin-bottom:8px">' +
+             ('<div class="chips" style="margin-bottom:8px">' +
              ['froid', 'sec'].map(z => '<button type="button" class="chip' + ((l.lieu || 'froid') === z ? ' on' : '') +
-               '" data-lieu="' + i + '" data-z="' + z + '">' + (z === 'froid' ? 'Froid' : 'Sec') + '</button>').join('') + '</div>' +
+               '" data-lieu="' + i + '" data-z="' + z + '">' + (z === 'froid' ? 'Froid' : 'Sec') + '</button>').join('') + '</div>') +
              '<input type="search" data-r="' + i + '.produit" value="' + esc(l.produit) + '" placeholder="Chercher dans le catalogue ou écrire le nom" autocomplete="off">' +
              '<div class="chips" data-sugg="' + i + '" style="margin-top:6px">' + (l.choix && l.produit === l.choix.nom ? '' : puces(l, i, l.produit)) + '</div>' +
              (l.appris && l.produit === l.lu ? '<p class="mini" style="margin-top:4px">Reconnu grâce aux livraisons précédentes (' + esc(l.ref) + ')</p>' : '') +
@@ -708,7 +753,17 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
            else toast('Aucune date lisible : saisissez-la à la main', 'erreur');
            rendre2();
          });
-         $('#rl-plus').onclick = () => { lignes.push({ produit:'', qte:1, unite:'bac', lot:'', dlc:'' }); rendre2(); };
+         $('#rl-plus').onclick = () => { lignes.push(nouvelleLigne()); rendre2(); };
+         const rlT = $('#rl-t');
+         if (rlT) rlT.oninput = () => {
+           bl.temp = rlT.value;
+           bl.refuse = !!bl.refuseConf || (bl.temp !== '' && num(bl.temp) > RECEPTION.tempMax);
+         };
+         /* Alerte en quittant le champ : pendant la frappe, « −1 » avant « −18 »
+            passait au-dessus de la limite. */
+         if (rlT) rlT.onchange = () => {
+           if (bl.temp !== '' && num(bl.temp) > RECEPTION.tempMax) toast('Produit relevé à ' + bl.temp + ' °C, au-dessus de ' + RECEPTION.tempMax + ' °C : livraison à refuser', 'erreur');
+         };
          $('#rl-ok').onclick = enregistrer;
        };
    
@@ -722,6 +777,14 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
        async function enregistrer1() {
          const valides = lignes.filter(l => l.produit.trim());
          if (!valides.length) return toast('Saisissez au moins un produit', 'erreur');
+         /* Bon déclaré sec mais produit de froid : température exigée comme
+            à l'étape 1 (second appui passe outre). La livraison devient mixte. */
+         const froidRecu = secSeul && valides.some(l => (l.lieu || 'froid') !== 'sec');
+         if (froidRecu && bl.temp === '' && !sansTemp2Vu) {
+           sansTemp2Vu = true;
+           rendre2();
+           return toast('Produit de froid : température obligatoire. Touchez encore pour continuer sans', 'erreur');
+         }
          /* « 0 » enregistrait 1 bac (num(0) || 1). */
          const aZero = valides.filter(l => !(num(l.qte) > 0)).length;
          if (aZero) return toast(aZero + ' ' + accord(aZero, 'produit') + ' sans quantité : indiquez au moins 1', 'erreur');
@@ -736,7 +799,13 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
            return toast(sansDlc + ' ' + accord(sansDlc, 'produit') + ' sans DLC : touchez encore « Enregistrer » pour continuer sans', 'erreur');
          }
    
-         const rec = { id:uid(), fournisseur:bl.fournisseur, numero:bl.numero, temp:bl.temp,
+         /* Après toutes les vérifications : un arrêt plus haut ne doit pas
+            effacer la température saisie. */
+         if (secSeul) {
+           if (froidRecu) bl.type = 'mixte';
+           else { bl.type = 'sec'; bl.temp = ''; bl.refuse = !!bl.refuseConf; }
+         }
+         const rec = { id:uid(), fournisseur:bl.fournisseur, numero:bl.numero, type:bl.type || 'froid', temp:bl.temp,
                        conf:bl.conf, refuse:bl.refuse, lignes:valides,
                        par:STATE.user.prenom, at:nowISO(), jour:today() };
          /* Ce qui entrera au stock, préparé maintenant mais écrit seulement à
