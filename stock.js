@@ -3376,7 +3376,11 @@ async function stockDuJourParZone(secPrec, articles, secAttendu) {
     const a = articles || (await stockReel()).articles;
     const froid = {};
     Object.keys(a || {}).forEach(c => { if (!articleEstSec(c)) froid[c] = a[c]; });
-    const sec = (secAttendu || await stockSecAttendu(secPrec)).lignes || {};
+    /* Chantilly, coulis, toppings : livrés et ouverts dans le journal du
+       stock, pas dans celui du sec. qteSec les lit là, comme l'écran Stock. */
+    const att = (secAttendu || await stockSecAttendu(secPrec)).lignes || {};
+    const sec = {};
+    Object.keys(att).forEach(c => { sec[c] = qteSec(c, a, att); });
     return { froid: froid, sec: sec };
   } catch (e) { return null; }
 }
