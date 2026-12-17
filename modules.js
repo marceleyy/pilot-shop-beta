@@ -467,6 +467,59 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      await DB.set(CLE_RECEPTION_ATTENTE, liste);
      return true;
    }
+   /* Historique : l'écran ne montrait que « Reçu aujourd'hui ». Chaque
+      réception est pourtant gardée par jour (« reception:<jour> ») : on relit
+      les 30 jours précédents, par paquets de cinq (Wi-Fi lent). */
+   let _histoJeton = 0;
+   async function historiqueReceptions() {
+     const jeton = ++_histoJeton;
+     const jours = [];
+     for (let i = 1; i <= 30; i++) jours.push(addD(today(), -i));
+     showSheet('<h2 id="sheet-titre">Historique des réceptions</h2><p class="sub" id="rh-sub">Chargement…</p>');
+     /* Lot de lectures : hors rendu, prelire ne fait rien sans lui. */
+     const lot = typeof DB.ouvrirLot === 'function' ? DB.ouvrirLot() : null;
+     const lus = [];
+     let attente = [];
+     try {
+       if (typeof DB.prelire === 'function') DB.prelire(jours.map(d => 'reception:' + d).concat([CLE_RECEPTION_ATTENTE]));
+       attente = await DB.get(CLE_RECEPTION_ATTENTE, []).catch(() => []);
+       for (let i = 0; i < jours.length; i += 5) {
+         lus.push(...await Promise.all(jours.slice(i, i + 5).map(d => DB.get('reception:' + d, []).catch(() => []))));
+       }
+     } finally { if (lot !== null) DB.fermerLot(lot); }
+     if (jeton !== _histoJeton) return;   // rouvert entre-temps : seul le dernier affiche
+     /* Même statut que « Reçu aujourd'hui » : stock à confirmer, écarté. */
+     const traite = {};
+     (attente || []).forEach(x => { if (x && x.id) traite[x.id] = x.traite || 'attente'; });
+     const statut = r => r.refuse ? pastille('bad', 'Refusée')
+       : traite[r.id] === 'attente' ? pastille('warn', 'Stock à confirmer')
+       : traite[r.id] && traite[r.id] !== 'confirmee' ? pastille('warn', 'Stock écarté')
+       : pastille('ok', 'Conforme');
+     const blocs = jours.map((d, i) => ({ d: d, l: (lus[i] || []).filter(r => r && typeof r === 'object') }))
+       .filter(x => x.l.length);
+     const type = r => r.type === 'sec' ? 'Sec, sans sonde'
+       : (r.type === 'mixte' ? 'Froid et sec' : 'Froid') + ' · sonde ' + (r.temp === '' || r.temp === undefined ? '—' : esc(r.temp) + ' °C');
+     const html = blocs.length ? blocs.map(x =>
+       '<div class="entete"><h4>' + fmtD(x.d) + '</h4><span class="pousse mini num">' + x.l.length + ' ' + accord(x.l.length, 'bon') + '</span></div>' +
+       '<div class="stack">' + x.l.map(r => {
+         const lignes = r.lignes || [];
+         return carte('<div class="rang"><div style="flex:1;min-width:0"><b>' + esc(r.fournisseur || '—') + ' · ' + esc(r.numero || 'sans n°') + '</b>' +
+           '<div class="mini">' + type(r) + ' · ' + esc(r.par || '—') + (r.at ? ' à ' + heure(r.at) : '') + '</div></div>' +
+           statut(r) + '</div>' +
+           (lignes.length ? '<details style="margin-top:8px"><summary class="mini">' + lignes.length + ' ' + accord(lignes.length, 'référence') + '</summary>' +
+             '<div class="dense"><div class="dense-scroll">' + lignes.map(l =>
+               '<div class="dl"><span class="c1">' + esc(l.produit || '') + (l.lot ? ' · ' + esc(l.lot) : '') + '</span>' +
+               '<span class="c w num">' + esc(l.qte === undefined ? '' : l.qte) + '</span>' +
+               '<span class="c ww">' + (l.dlc ? fmtDC(l.dlc) : '—') + '</span></div>').join('') + '</div></div></details>' : ''),
+           r.refuse ? 'corail' : 'menthe');
+       }).join('') + '</div>').join('')
+       : vide('🗂️', 'Aucune réception sur les 30 derniers jours.');
+     const sub = document.getElementById('rh-sub');
+     if (!sub) return;   // feuille fermée entre-temps
+     sub.textContent = 'Les 30 jours précédents. Les réceptions du jour sont sur l’écran.';
+     sub.insertAdjacentHTML('afterend', html);
+   }
+
    V.reception = async function () {
      const j = STATE.jour;
      const recus = (await DB.get('reception:' + j, []));
@@ -503,14 +556,17 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
                r.refuse ? 'corail' : 'menthe')).join('') + '</div>'
          : '') +
    
+       '<button class="btn clair bloc" id="rc-histo" style="margin-top:12px">Historique des réceptions (30 jours)</button>' +
+
        '<div class="entete"><h3>Stock fermé</h3><span class="pousse mini num">' + nFerme + ' ' + accord(nFerme, 'article') + '</span></div>' +
        (nFerme
-         ? tableFerme('❄️ Froid', ferme.froid) + tableFerme('📦 Sec', ferme.sec) +
+         ? tableFerme('Froid', ferme.froid) + tableFerme('Sec', ferme.sec) +
            '<p class="mini">DLC « — » : compté à l’inventaire sans réception datée.</p>'
          : vide('📦', 'Aucun article en stock fermé.')) +
-       (ferme.partiel ? '<p class="mini">⚠️ Stock du jour illisible : seuls les lots datés sont affichés.</p>' : '');
+       (ferme.partiel ? '<p class="mini">Stock du jour illisible : seuls les lots datés sont affichés.</p>' : '');
    
      const bv = $('#rc-verif'); if (bv) bv.onclick = verifierReceptions;
+     $('#rc-histo').onclick = historiqueReceptions;
      $('#scan-bl').onclick = async () => {
        const r = await scannerPhoto('bl');
        if (!r) return;
