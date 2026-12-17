@@ -146,13 +146,21 @@ async function controlesPreAudit(fin, nbJours, finDue) {
     const t = lus[i][0] || {};
     const st = lus[i][3] || {};
     const ouvert = jourOuvert(d);
-    let critJour = false;
+    let critJour = false, critSansObs = false;
+    /* Action corrective du passage, lue comme l'écran Frigos (modules.js) :
+       obs_m / obs_s, et l'ancien champ « obs » pour le matin seulement. Lire
+       « obs » pour la journée laissait passer un critique du soir commenté
+       et ignorait l'action du soir. */
+    const obsDe = m => t['obs_' + m] !== undefined ? (t['obs_' + m] || '') : (m === 'm' ? (t.obs || '') : '');
     RELEVES.moments.forEach(m => {
       const releve = releveMesure(t, m.id);
       /* Jour fermé, ou relevé d'aujourd'hui (pas forcément encore dû) : pas attendu. */
       if (releve || (ouvert && (finDue || d !== fin))) attendus++;
       if (releve) faits++;
-      ENCEINTES.forEach(e => { if (etatTemp(e, t[m.id + '_' + e.id]) === 'crit') { crit++; critJour = true; } });
+      ENCEINTES.forEach(e => { if (etatTemp(e, t[m.id + '_' + e.id]) === 'crit') {
+        crit++; critJour = true;
+        if (!String(obsDe(m.id)).trim()) critSansObs = true;
+      } });
       vitrines.forEach(e => {
         const s = etatTemp(e, t[m.id + '_' + e.id]);
         if (s) vitMesures++;
@@ -160,7 +168,7 @@ async function controlesPreAudit(fin, nbJours, finDue) {
         else if (s === 'rouge') vitHors++;
       });
     });
-    if (critJour && !String(t.obs || '').trim()) { critSansAction++; joursCritSansAction.push(fmtDC(d)); }
+    if (critJour && critSansObs) { critSansAction++; joursCritSansAction.push(fmtDC(d)); }
 
     (Array.isArray(lus[i][1]) ? lus[i][1] : []).forEach(x => { if (x && !x.supprime) pertes.push(x); });
     (Array.isArray(lus[i][2]) ? lus[i][2] : []).forEach(r => {

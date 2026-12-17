@@ -38,17 +38,21 @@ const tdbJourCourt = d => +d.slice(8, 10) + ' ' + tdbMois[+d.slice(5, 7) - 1];
 const tdbLundi = d => addD(d, -(((new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)).getDay()) + 6) % 7));
 const tdbNombre = v => (Math.round(v * 10) / 10).toLocaleString('fr-FR');
 
-/* Dernière mesure d'une enceinte : soir, sinon matin, du jour puis de la veille. */
+/* Dernière mesure d'une enceinte : soir, sinon matin, du jour puis de la veille.
+   Une mesure de la veille est dite « hier » et ne compte jamais comme
+   conforme aujourd'hui : sans relevé du jour, la tuile disait « OK » et la
+   zone Frigos « tout est conforme ». Un problème d'hier reste signalé. */
 function tdbEtatEnceinte(en, auj, veille) {
   for (const t of [auj, veille]) {
     if (!t) continue;
+    const hier = t === veille ? ' · hier' : '';
     for (const mo of ['s', 'm']) {
       const v = t[mo + '_' + en.id];
-      if (v === 'HS') return { c:'bad', txt:'Hors service' };
+      if (v === 'HS') return { c:'bad', txt:'Hors service' + hier };
       const e = etatTemp(en, v);
-      if (e === 'crit') return { c:'bad', txt:'Critique · ' + v + ' °C' };
-      if (e === 'rouge') return { c:'warn', txt:'Hors cible · ' + v + ' °C' };
-      if (e === 'vert') return { c:'ok', txt:'OK · ' + v + ' °C' };
+      if (e === 'crit') return { c:'bad', txt:'Critique · ' + v + ' °C' + hier };
+      if (e === 'rouge') return { c:'warn', txt:'Hors cible · ' + v + ' °C' + hier };
+      if (e === 'vert') return hier ? { c:'n', txt:'Non relevé · hier ' + v + ' °C' } : { c:'ok', txt:'OK · ' + v + ' °C' };
     }
   }
   return { c:'n', txt:'Non relevé' };
