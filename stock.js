@@ -722,10 +722,12 @@ const libelleInv = (partie, c) => partie === 'sec' ? libelleSec(c) : libelleArti
 /* Article par article : compté, attendu au moment du comptage, écart.
    Les manquants d'abord, du plus gros au plus petit. */
 /* Un inventaire peut ne porter que sur une partie : les glaces sans les
-   macarons, trois références du sec. Ce qui n'a pas été compté du tout
-   (une famille de la chambre froide, une référence du sec) n'est ni comparé
-   ni touché : son stock reste celui d'avant. Dans ce qui est compté, un
-   champ laissé vide vaut 0, comme à la saisie. */
+   macarons, trois références du sec. Ce qui n'a pas été compté n'est ni
+   comparé ni touché : son stock reste celui d'avant.
+   Chambre froide : on compte une famille entière, un champ laissé vide dans
+   une famille comptée vaut 0.
+   Sec : on compte ligne par ligne. Compter les gobelets Expresso ne dit rien
+   des Petit : seul un 0 tapé vaut 0, un champ laissé vide ne change rien. */
 const groupeInv = (partie, c) => partie === 'sec' ? String(c).split('|')[1] : litArticle(c).famille;
 function groupesComptes(a, partie) {
   return new Set(Object.keys(a.lignes || {}).map(c => groupeInv(partie, c)));
@@ -778,41 +780,109 @@ async function theoriqueAuComptage(a, maintenant) {
   return { theo: theo, delta: delta, livraisons: livraisons, apres: apres };
 }
 
-/* Ce que l'inventaire confirmé doit porter : le compté, plus, pour ce qui
-   n'a pas été compté du tout, la valeur attendue (le stock ne bouge pas). */
-/* Déclinaisons retirées de la fiche : on ne peut plus les compter, leur
-   stock est reporté tel quel même si le reste de la référence a été compté. */
-function clesRetireesSec(partie) {
-  const out = new Set();
-  if (partie === 'sec') catalogueSec().forEach(r => (r.variantesRetirees || []).forEach(v => out.add('sec|' + r.id + '|' + v)));
-  return out;
-}
-/* Même règle pour la chambre froide (parfum ou saveur retiré). */
-function estRetireeInv(partie, c, retireesSec, retiresAuComptage) {
-  if (partie === 'sec') return retireesSec.has(c);
+/* Parfum ou saveur de la chambre froide retiré : on ne peut plus le compter,
+   son stock est reporté tel quel même si sa famille a été comptée.
+   Retiré maintenant OU au moment du comptage : un parfum réactivé entre les
+   deux n'a pas été proposé à l'équipe, son stock reste. */
+function estRetireFroid(c, retiresAuComptage) {
   const a = litArticle(c);
-  /* Retiré maintenant OU au moment du comptage : un parfum réactivé entre
-     les deux n'a pas été proposé à l'équipe, son stock reste. */
-  const k = a.famille + '|' + a.parfum;
-  return !froidActif(a.famille, a.parfum) || (retiresAuComptage || []).indexOf(k) >= 0;
+  return !froidActif(a.famille, a.parfum) || (retiresAuComptage || []).indexOf(a.famille + '|' + a.parfum) >= 0;
 }
 
+/* Ligne du sec non saisie : gardée, sauf une ancienne ligne sans champ à
+   l'écran que le comptage remplace. Deux cas : un doublon d'écriture
+   (« cafe » quand « Café » a été compté), et une référence passée à des
+   déclinaisons (« sec|x| ») dont toutes les déclinaisons ont été comptées.
+   La garder compterait le même stock deux fois. */
+function estGardeSec(c, lignes) {
+  const [, ref, v] = String(c).split('|');
+  const r = catalogueSec().filter(x => typeof x === 'object' && x.id === ref)[0];
+  if (!r) return true;
+  const actives = r.variantes && r.variantes.length ? r.variantes : [''];
+  const toutes = r.variantesToutes || actives;
+  if (toutes.indexOf(v || '') >= 0) return true;
+  const nrm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const compte = x => ('sec|' + ref + '|' + x) in lignes;
+  const jumelle = toutes.filter(x => nrm(x) === nrm(v))[0];
+  return jumelle !== undefined ? !compte(jumelle) : !actives.every(compte);
+}
+
+/* Article que ce comptage ne touche pas : son stock est gardé. */
+function estGarde(a, partie, c, comptes) {
+  const l = a.lignes || {};
+  if (c in l) return false;
+  if (partie === 'sec') return estGardeSec(c, l);
+  return !comptes.has(groupeInv(partie, c)) || estRetireFroid(c, a.retires);
+}
+
+/* Ce que l'inventaire confirmé doit porter : le compté, plus, pour ce qui
+   n'a pas été compté, la valeur attendue (le stock ne bouge pas). */
 function lignesAReprendre(a, partie, attendu) {
   const comptes = groupesComptes(a, partie);
-  const retirees = clesRetireesSec(partie);
   const out = {};
   Object.keys(attendu || {}).forEach(c => {
-    if ((estRetireeInv(partie, c, retirees, a.retires) || !comptes.has(groupeInv(partie, c))) && num(attendu[c])) out[c] = num(attendu[c]);
+    if (estGarde(a, partie, c, comptes) && num(attendu[c])) out[c] = num(attendu[c]);
   });
   return Object.assign(out, a.lignes || {});
+}
+
+/* Toutes les lignes du sec une fois l'inventaire confirmé. Sert à la
+   confirmation ET à l'écran du manager : ce qu'il lit est ce qui sera écrit. */
+async function lignesSecConfirmees(a) {
+  /* Attendu recalculé maintenant : une livraison d'avant le comptage,
+     confirmée après, n'était pas dans a.avant et serait perdue. */
+  const precSec = await DB.get('stock:sec', null);
+  let attendu = a.avant;
+  /* Comptage rejoué plus ancien que le dernier confirmé : l'attendu du
+     moment du comptage (a.avant) reste le bon. */
+  if (precSec && precSec.lignes && String(precSec.at || '') < String(a.at || '')) {
+    attendu = Object.assign({}, precSec.lignes);
+    const rec = await recusSecEntre(precSec.at, a.at);
+    Object.keys(rec).forEach(c => { attendu[c] = Math.round((num(attendu[c]) + rec[c]) * 1000) / 1000; });
+  }
+  const lignes = lignesAReprendre(a, 'sec', attendu);
+  /* Ligne tracée (chantilly, coulis, toppings) non comptée : on reprend son
+     stock vivant à l'heure du comptage, pas le chiffre du comptage précédent,
+     sinon ses ouvertures depuis seraient effacées. */
+  /* Pas la copie en cache : un mouvement arrivé d'un autre iPad serait compté à moitié. */
+  invaliderStock();
+  const vivant = (await stockReel()).articles || {};
+  const auComptage = async cleV => Math.max(0, num(vivant[cleV]) - await mouvementsDepuis(cleV, a.at));
+  const comptees = new Set(Object.keys(a.lignes || {}).map(c => cleVivanteSec(c, a.lignes)));
+  const suivies = new Set(comptees);
+  for (const c of new Set(Object.keys(lignes).concat(Object.keys(a.avant || {})))) {
+    if (!estGarde(a, 'sec', c)) continue;
+    const cleV = cleVivanteSec(c, a.avant);
+    /* Compteur vivant déjà porté par une ligne comptée : on garde l'attendu,
+       le reprendre ici compterait ce stock deux fois. */
+    if (!cleV || comptees.has(cleV)) continue;
+    /* Deux écritures d'une même saveur : une seule porte le stock. */
+    if (suivies.has(cleV)) { delete lignes[c]; continue; }
+    suivies.add(cleV);
+    if (vivant[cleV] !== undefined) lignes[c] = await auComptage(cleV);
+  }
+  /* Ligne tracée jamais comptée mais déjà livrée : son stock n'existe que
+     dans les mouvements, que ce nouvel inventaire va borner. Références et
+     déclinaisons retirées comprises. */
+  const toutes = [].concat(...catalogueSec().filter(r => r && typeof r === 'object').map(r => {
+    const vs = r.variantesToutes || r.variantes || [];
+    return (vs.length ? vs : ['']).map(v => 'sec|' + r.id + '|' + v);
+  }));
+  for (const c of toutes) {
+    if (c in lignes) continue;
+    const cleV = cleVivanteSec(c, Object.assign({ [c]: 0 }, a.avant, lignes));
+    if (!cleV || suivies.has(cleV) || vivant[cleV] === undefined) continue;
+    const q = await auComptage(cleV);
+    if (q > 0) { lignes[c] = q; suivies.add(cleV); }
+  }
+  return lignes;
 }
 
 function lignesAttente(a, partie) {
   const l = a.lignes || {}, av = a.avant || {};
   const comptes = groupesComptes(a, partie);
-  const retirees = clesRetireesSec(partie);
   return [...new Set(Object.keys(av).concat(Object.keys(l)))]
-    .filter(c => comptes.has(groupeInv(partie, c)) && !(estRetireeInv(partie, c, retirees, a.retires) && !(c in l)))
+    .filter(c => !estGarde(a, partie, c, comptes))
     .map(c => ({ c: c, compte: num(l[c] || 0), attendu: num(av[c] || 0) }))
     .filter(x => x.compte || x.attendu)
     .map(x => Object.assign(x, { d: x.compte - x.attendu }))
@@ -871,6 +941,8 @@ async function verifierInventaire(partie, lecture) {
       if ((m.t || m.type) === 'reception' && at > ref.at && at <= a.at) receptions++;
     });
   }
+  /* Sec : stock que garderont les lignes non saisies. */
+  let gardes = sec ? await lignesSecConfirmees(a) : {};
   let enCours = null;          // article en cours de recomptage
   const lib = c => libelleInv(partie, c);
   const refSec = c => catalogueSec().filter(x => typeof x === 'object' && x.id === String(c).split('|')[1])[0];
@@ -884,6 +956,12 @@ async function verifierInventaire(partie, lecture) {
       .filter(g => !comptes.has(g))
       .map(g => sec ? libelleSec('sec|' + g + '|').replace(/ · $/, '')
                     : ((FAMILLES_PRODUIT.filter(f => f.id === g)[0] || {}).libelle || g));
+    /* Sec : lignes laissées vides dans une référence comptée. Leur stock est
+       gardé ; le manager peut les recompter, à 0 s'il n'en reste plus. */
+    const vides = !sec ? [] : Object.keys(gardes)
+      .filter(c => !(c in (a.lignes || {})) && comptes.has(groupeInv(partie, c)) && num(gardes[c]))
+      .map(c => ({ c: c, garde: num(gardes[c]) }))
+      .sort((x, y) => lib(x.c).localeCompare(lib(y.c)));
     const ecarts = lignes.filter(x => x.d !== 0);
     const justes = lignes.filter(x => x.d === 0);
     const bacs = x => !!litArticle(x.c).taille;
@@ -898,11 +976,12 @@ async function verifierInventaire(partie, lecture) {
       const k = corr[x.c];
       const r = sec ? refSec(x.c) : null;
       /* Jamais compté avant : pas de chiffre précédent dans « avant ». */
-      const dt = sec ? secDouteux(x.c, x.compte, (a.avant || {})[x.c], true) : '';
+      const dt = sec && x.garde === undefined ? secDouteux(x.c, x.compte, (a.avant || {})[x.c], true) : '';
       return '<div class="invl">' +
         '<span class="invn">' + esc(lib(x.c)) +
-        '<small>compté ' + nb(x.compte) + (sec ? ' · précédent ' : ' · attendu ') + nb(x.attendu) +
-        (r && r.unite ? ' ' + esc(accord(x.attendu, r.unite)) : '') +
+        '<small>' + (x.garde !== undefined ? 'non saisi · stock gardé ' + nb(x.garde)
+          : 'compté ' + nb(x.compte) + (sec ? ' · précédent ' : ' · attendu ') + nb(x.attendu)) +
+        (r && r.unite ? ' ' + esc(accord(x.garde !== undefined ? x.garde : x.attendu, r.unite)) : '') +
         (k ? ' · recompté ' + nb(num(k.q)) + ' le ' + esc(fmtD(String(k.at).slice(0, 10))) + ' par ' + esc(k.par || '—') : '') +
         (dt ? '<br><b>À vérifier : ' + esc(dt) + '</b>' : '') +
         '</small></span>' +
@@ -944,6 +1023,10 @@ async function verifierInventaire(partie, lecture) {
       (ecarts.length
         ? '<div class="entete" style="margin-top:16px"><h3>' + (sec ? 'Changements' : 'Écarts') + '</h3></div>' +
           '<div class="stack">' + ecarts.map(rang).join('') + '</div>'
+        : '') +
+      (vides.length
+        ? '<div class="entete" style="margin-top:16px"><h3>Non saisis, stock inchangé</h3></div>' +
+          '<div class="stack">' + vides.map(rang).join('') + '</div>'
         : '') +
       (justes.length
         ? '<details style="margin-top:16px"><summary>' + justes.length + ' ' +
@@ -1006,6 +1089,7 @@ async function verifierInventaire(partie, lecture) {
       });
       await DB.set(CLE, cur);
       a = cur; enCours = null;
+      if (sec) gardes = await lignesSecConfirmees(a);
       if (art) Object.assign(maintenant, art);
       toast('Recomptage noté');
       dessinerV();
@@ -1080,28 +1164,7 @@ async function confirmerInventaire(a, partie, motif, nbVu) {
   if (partie === 'sec') {
     /* Même enregistrement que l'ancienne validation directe du sec, à
        l'heure du comptage. */
-    /* Attendu recalculé maintenant : une livraison d'avant le comptage,
-       confirmée après, n'était pas dans cur.avant et serait perdue. */
-    const precSec = await DB.get('stock:sec', null);
-    let attenduSec = cur.avant;
-    /* Comptage rejoué plus ancien que le dernier confirmé : l'attendu du
-       moment du comptage (cur.avant) reste le bon. */
-    if (precSec && precSec.lignes && String(precSec.at || '') < String(cur.at || '')) {
-      attenduSec = Object.assign({}, precSec.lignes);
-      const rec = await recusSecEntre(precSec.at, cur.at);
-      Object.keys(rec).forEach(c => { attenduSec[c] = Math.round((num(attenduSec[c]) + rec[c]) * 1000) / 1000; });
-    }
-    const lignes = lignesAReprendre(cur, 'sec', attenduSec);
-    /* Référence tracée (chantilly, coulis, toppings) non comptée : on reprend
-       son stock vivant à l'heure du comptage, pas le chiffre du comptage
-       précédent, sinon ses ouvertures depuis seraient effacées. */
-    const comptes = groupesComptes(cur, 'sec');
-    const vivant = (await stockReel()).articles || {};
-    for (const c of new Set(Object.keys(lignes).concat(Object.keys(cur.avant || {})))) {
-      if (comptes.has(groupeInv('sec', c))) continue;
-      const cleV = cleVivanteSec(c, cur.avant);
-      if (cleV && vivant[cleV] !== undefined) lignes[c] = Math.max(0, num(vivant[cleV]) - await mouvementsDepuis(cleV, cur.at));
-    }
+    const lignes = await lignesSecConfirmees(cur);
     await chargerPrixAchat().catch(() => {});
     const inv = Object.assign({}, meta, { note: cur.note || '', lignes: lignes, prix: prixDuComptage(lignes),
       /* Ce qui a vraiment été compté : un recomptage du jour ne recharge que ça. */
@@ -3293,7 +3356,9 @@ function voirInventaire(h, partie) {
     if (retirees.length) groupes.push({ titre: 'Retirées du catalogue', lignes: retirees });
   }
 
-  const nbSaisis = Object.keys(l).length;
+  /* Sec : les lignes reportées sans être comptées ne sont pas des saisies. */
+  const nbSaisis = Array.isArray(h.comptees) ? h.comptees.length : Object.keys(l).length;
+  const nbReportes = Math.max(0, Object.keys(l).length - nbSaisis);
   const v0 = estManager ? valeurStock(l, h.prix) : null;
   const valeur = v0 && (v0.total > 0 || v0.sansPrix) ? v0 : null;
   groupes.forEach(g => { g.val = g.lignes.reduce((s2, x) => s2 + num(x.val), 0); });
@@ -3301,7 +3366,8 @@ function voirInventaire(h, partie) {
     '<h2 id="sheet-titre">Inventaire ' + (partie === 'froid' ? 'chambre froide' : 'sec') +
     ' du ' + esc(fmtD(h.jour)) + '</h2>' +
     '<p class="cs">' + esc(h.par || '—') + (h.at ? ' · ' + heure(h.at) : '') + ' · ' +
-    nbSaisis + ' ' + accord(nbSaisis, 'produit saisi', 'produits saisis') + '. Les produits non saisis sont à 0, en grisé.</p>' +
+    nbSaisis + ' ' + accord(nbSaisis, 'produit saisi', 'produits saisis') + (nbReportes ? ', ' + nbReportes + ' ' + accord(nbReportes, 'stock repris', 'stocks repris') + ' sans comptage' : '') +
+    '. Les autres produits sont à 0, en grisé.</p>' +
     (h.note ? '<div class="rappel" style="margin-top:10px">' + esc(h.note) + '</div>' : '') +
     (valeur ? '<div class="rappel" style="margin-top:10px"><b>Valeur du stock : ' + eur(valeur.total) + ' HT</b>' +
       (valeur.sansPrix ? '<br><span class="mini">' + valeur.sansPrix + ' ' +
@@ -3736,7 +3802,7 @@ V.inventaire = async function () {
       '<input type="number" inputmode="' + mode + '" min="0" step="' + pas + '" ' +
       'aria-label="' + esc(nom + ' (' + r.unite + ')') + '" ' +
       'data-sec="' + esc(c) + '" value="' + (saisieSec[c] !== undefined ? esc(saisieSec[c]) : '') + '" ' +
-      'placeholder="0">' +
+      'placeholder="–">' +
       '<span class="su">' + esc(r.unite) + '</span></div>';
   };
 
@@ -3903,6 +3969,7 @@ V.inventaire = async function () {
         : '<div class="champ" style="margin-top:14px"><label class="f" for="sec-cherche">Chercher un produit</label>' +
           '<input type="search" id="sec-cherche" autocomplete="off" placeholder="Nom, étiquette ou code : wafer, nocciolata, CIALDI…" value="' +
           esc(recherche) + '"></div>' +
+          '<p class="mini">Champ laissé vide : le stock ne change pas. Tapez 0 s’il n’en reste plus.</p>' +
           '<div id="sec-liste">' + listeSec() + '</div>') +
 
       '<div class="champ" style="margin-top:18px"><label class="f">Note</label>' +
@@ -4092,8 +4159,8 @@ V.inventaire = async function () {
   };
 
   /* Résumé avant de valider : ce qui a été saisi, famille par famille, et ce
-     qui est resté vide dans une famille comptée (il vaudra 0 : « il devait y
-     avoir du citron »). Les quantités attendues ne sont pas montrées, le
+     qui est resté vide dans une famille comptée (« il devait y avoir du
+     citron ») : il vaudra 0 en chambre froide, il ne change pas au sec. Les quantités attendues ne sont pas montrées, le
      comptage reste à l'aveugle. « Corriger » revient à la saisie. */
   function resumeAvantValider(p, lignes, avant, titre, texte, libelle, onOui) {
     const nomGroupe = g => p === 'sec' ? libelleSec('sec|' + g + '|').replace(/ · $/, '')
@@ -4106,8 +4173,10 @@ V.inventaire = async function () {
     const nb = v => Number.isInteger(v) ? String(v) : n1(v);
     const parGroupe = {};
     Object.keys(lignes).forEach(c => (parGroupe[groupeInv(p, c)] = parGroupe[groupeInv(p, c)] || []).push(c));
+    /* Sec : une déclinaison retirée n'a pas de champ, ce n'est pas un oubli. */
+    const proposees = p === 'sec' ? clesSecConnues() : null;
     const vides = Object.keys(avant || {})
-      .filter(c => lignes[c] === undefined && num(avant[c]) > 0 && parGroupe[groupeInv(p, c)])
+      .filter(c => (!proposees || proposees.has(c)) && lignes[c] === undefined && num(avant[c]) > 0 && parGroupe[groupeInv(p, c)])
       .sort((x, y) => libelleInv(p, x).localeCompare(libelleInv(p, y)));
     /* Sec : une référence pas comptée du tout garde son ancien stock. On les
        nomme (celles qui ont une fiche « ? » d'abord : elles sont en réserve),
@@ -4136,8 +4205,10 @@ V.inventaire = async function () {
           (seul ? '' : '<br>' + cs.map(c => esc(court(c)) + ' : <b>' + nb(num(lignes[c])) + '</b>').join(' · ')) + '</p>';
       }).join('') +
       (vides.length
-        ? '<div class="alerte warn" style="margin-top:12px"><div style="flex:1;min-width:0"><b>Laissés vides, comptés 0</b>' +
-          '<p>' + esc(vides.map(libelleInv.bind(null, p)).join(', ')) + '. Corrigez si c’est un oubli.</p></div></div>'
+        ? '<div class="alerte warn" style="margin-top:12px"><div style="flex:1;min-width:0"><b>' +
+          (p === 'sec' ? 'Laissés vides, stock inchangé' : 'Laissés vides, comptés 0') + '</b>' +
+          '<p>' + esc(vides.map(libelleInv.bind(null, p)).join(', ')) +
+          (p === 'sec' ? '. S’il n’en reste plus, corrigez et tapez 0.' : '. Corrigez si c’est un oubli.') + '</p></div></div>'
         : '') +
       (douteux.length
         ? '<div class="alerte warn" style="margin-top:12px"><div style="flex:1;min-width:0"><b>Quantités à vérifier</b>' +

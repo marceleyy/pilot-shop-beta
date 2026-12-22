@@ -340,6 +340,9 @@ const TRAD_EN = {
   /* --- Inventaires, stock, réception --- */
   'Comptez ce qui est physiquement présent. Un manager confirme ensuite le comptage avant qu’il remplace le stock.':
     'Count what is physically there. A manager then confirms the count before it replaces the stock.',
+  'Champ laissé vide : le stock ne change pas. Tapez 0 s’il n’en reste plus.':
+    'Field left empty: stock does not change. Type 0 if there is none left.',
+  'Laissés vides, stock inchangé': 'Left empty, stock unchanged',
   'Aucun inventaire : le stock part de zéro.': 'No stock count yet: stock starts from zero.',
   'Chambre froide vide. Commencez par un inventaire.': 'Cold room empty. Start with a stock count.',
   'Le sec n’a jamais été compté.': 'Dry goods have never been counted.',
