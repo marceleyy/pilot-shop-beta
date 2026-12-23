@@ -111,6 +111,7 @@ function devinerFamille(nom) {
   if (/macaron/.test(n) && /grandioso/.test(n)) return fam('mac_grandioso');
   if (/macaron/.test(n))                         return fam('mac_classico');
   if (/sauce|nappage|cremino|\bseau\b/.test(n) || (/amarena/.test(n) && /topping|\d\s*kg/.test(n))) return null;
+  if (/creaspearl|crispearl|billes? de choco/.test(n)) return fam('creaspearl');
   if (/coulis/.test(n))                          return fam('coulis');
   if (/topping/.test(n))                         return fam('topping');
   /* Tartes et tiramisus individuels avant gianduja (« Gianduja e Pere »,
