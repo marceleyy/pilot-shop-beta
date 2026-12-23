@@ -166,6 +166,10 @@ const DLC_RULES = {
   tarte_ambiant:        { h: 48,       label: 'Tartes (ambiant)',           zone: 'ambiant' },
   topping:              { h: 60 * 24,  label: 'Toppings',                   zone: 'ambiant' },
   amarena:              { h: 30 * 24,  label: 'Topping Amarena 0/+4 °C',    zone: 'positif' },
+  /* Billes de chocolat : 2 mois à l'ambiant en boîte hermétique (formation
+     officielle). Règle à part : « a_topping » sans saveur serait écrasée par
+     les ouvertures de toppings. */
+  creaspearl:           { h: 60 * 24,  label: 'Creaspearls (billes de chocolat)', zone: 'ambiant' },
   panettone:            { h: 4 * 24,   label: 'Panettone en tranches',      zone: 'ambiant' },
   /* Créations glacées : même durée que les gelati, une règle chacune pour
      que leurs ouvertures ne s'écrasent pas (clé a_<règle>). */
@@ -217,6 +221,7 @@ const DLC_MATCH = [
   { re: /cake/i,                            regle: 'cake' },
   { re: /cookie/i,                          regle: 'cookie' },
   { re: /tarte|crostata|limone|nerina/i,    regle: 'tarte' },
+  { re: /creaspearl|crispearl|billes? de choco/i, regle: 'creaspearl' },
   { re: /topping/i,                         regle: 'topping' },
   { re: /carafe/i,                          regle: 'eau_carafe' },
   { re: /\beau\b/i,                         regle: 'eau_minerale' }
@@ -1609,7 +1614,10 @@ const FAMILLES_PRODUIT = [
     saveurs:['Chocolat','Pistache','Caramel','Gianduja','Amarena'] },
   { id:'topping',      libelle:'Topping',            parfums:true,  dlc:'topping',
     unite:'pot',    unites:'pots', lieu:'sec',
-    saveurs:['Pistache','Noisette','Caramel','Café'] }
+    saveurs:['Pistache','Noisette','Caramel','Café'] },
+  /* Compté à la référence « creaspearl » du sec, tracé à l'ouverture. */
+  { id:'creaspearl',   libelle:'Creaspearls',        parfums:false, dlc:'creaspearl',
+    unite:'sachet', unites:'sachets', lieu:'sec' }
 ];
 
 /* Anomalies constatées en boutique — nouveau module demandé par l'équipe */

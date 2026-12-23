@@ -1823,7 +1823,7 @@ function renderNav() {
      ouvrait le relevé du soir. */
   if (moment === 'm' || moment === 's') {
     if (id === 'temp' && V.temp) V.temp._voulu = moment;
-    if (id === 'caisse' && V.caisse) V.caisse._m = moment;
+    if (id === 'caisse' && V.caisse) { V.caisse._m = moment; V.caisse._mJour = STATE.jour; }
   }
   STATE.view = id;
      const p = PAGES[id] || { titre:id, sous:'' };
@@ -2018,7 +2018,7 @@ function renderNav() {
       feuille : TPE + retrait + fond final − fond initial − CB − espèces.
       Feuilles antérieures : repli sur ecart, cb, esp, par. */
    function caisseResume(k, veille) {
-     if (!k || typeof k !== 'object') return { ca:0, cb:0, esp:0, ecart:0, par:'' };
+     if (!k || typeof k !== 'object') return { ca:0, cb:0, esp:0, ecart:0, ecartCB:null, ecartEsp:null, pire:0, par:'' };
      const rempli = x => x !== undefined && x !== null && x !== '';
      const nouveau = ['m_fond', 's_cb', 's_esp', 's_tpe', 's_retrait', 's_fond'].some(c => rempli(k[c]));
      if (!nouveau) {
@@ -2032,21 +2032,27 @@ function renderNav() {
            ['fi', 'ff', 'cb', 'esp', 'tpe'].every(c => rempli(k[c]))) {
          ecart = equilibreCaisse(k).ecart;
        }
-       return { ca:cb + esp, cb:cb, esp:esp, ecart:ecart, par:k.par || '' };
+       return { ca:cb + esp, cb:cb, esp:esp, ecart:ecart, ecartCB:null, ecartEsp:null, pire:ecart, par:k.par || '' };
      }
      const cb = num(k.s_cb), esp = num(k.s_esp);
-     let ecart = 0;
-     if (rempli(k.s_cb) && rempli(k.s_tpe)) ecart += +(num(k.s_tpe) - num(k.s_cb)).toFixed(2);
+     let ecart = 0, ecartCB = null, ecartEsp = null;
+     if (rempli(k.s_cb) && rempli(k.s_tpe)) { ecartCB = +(num(k.s_tpe) - num(k.s_cb)).toFixed(2); ecart += ecartCB; }
      const fondVeille = veille
        ? (rempli(veille.s_fond) ? num(veille.s_fond) : (rempli(veille.ff) ? num(veille.ff) : null))
        : null;
      const fondOuv = rempli(k.m_fond) ? num(k.m_fond) : fondVeille;
      if (fondOuv !== null && rempli(k.s_esp) && rempli(k.s_fond) && rempli(k.s_retrait)) {
        const attendu = +(fondOuv + num(k.s_esp) - num(k.s_retrait)).toFixed(2);
-       ecart += +(num(k.s_fond) - attendu).toFixed(2);
+       ecartEsp = +(num(k.s_fond) - attendu).toFixed(2);
+       ecart += ecartEsp;
      }
      const par = (k.s_valide && k.s_valide.par) || (k.m_valide && k.m_valide.par) || k.par || '';
-     return { ca:cb + esp, cb:cb, esp:esp, ecart:+ecart.toFixed(2), par:par };
+     ecart = +ecart.toFixed(2);
+     /* ecart garde son sens (carte + espèces) pour les cumuls et tendances ;
+        pire sert aux seuils : +10 € carte et −10 € espèces font 0 au total,
+        mais ce n'est pas une caisse juste (même règle que l'alerte, modules.js). */
+     const pire = [ecartCB, ecartEsp].reduce((m, x) => x !== null && Math.abs(x) > Math.abs(m) ? x : m, ecart);
+     return { ca:cb + esp, cb:cb, esp:esp, ecart:ecart, ecartCB:ecartCB, ecartEsp:ecartEsp, pire:pire, par:par };
    }
 
    async function etatJour(jour) {
@@ -4448,9 +4454,16 @@ function ouvrirPremierePeriode() {
      let dernierCrit = null;
      /* La veille sert au fond initial quand le matin n'a pas été saisi. */
      let caisseVeille = jours.length ? await DB.get('caisse:' + addD(jours[0], -1), null) : null;
+     /* Les jours qui font le cumul : « Ouvrir » les liste, au lieu de mener à
+        la caisse du jour, où l'écart n'est pas. */
+     const joursEcart = [];
      for (const d of jours) {
        const k = await DB.get('caisse:' + d, null);
-       if (k) cumulCaisse += caisseResume(k, caisseVeille).ecart;
+       if (k) {
+         const ec = caisseResume(k, caisseVeille).ecart;
+         cumulCaisse += ec;
+         if (Math.abs(ec) >= 0.01) joursEcart.push({ jour:d, ecart:ec });
+       }
        caisseVeille = k;
        const n = await etatNettoyage(d);
        if (n.total && n.faits === 0 && jourOuvert(d)) sansNet++;
@@ -4535,7 +4548,7 @@ function ouvrirPremierePeriode() {
        (enceintesCrit.length ? enceintesCrit.slice(0, 3).join(', ') + '. ' : '') +
        'Chaque dépassement doit avoir une action corrective écrite.', 'temp',
        dernierCrit && dernierCrit.moment, dernierCrit && dernierCrit.jour]);
-     if (Math.abs(cumulCaisse) > SEUILS.caisseCumulEur) A.push(['warn', 'Écart de caisse cumulé : ' + eur(cumulCaisse), 'Au-delà de ' + eur(SEUILS.caisseCumulEur) + ' sur la période.', 'caisse']);
+     if (Math.abs(cumulCaisse) > SEUILS.caisseCumulEur) A.push(['warn', 'Écart de caisse cumulé : ' + eur(cumulCaisse), 'Au-delà de ' + eur(SEUILS.caisseCumulEur) + ' sur la période du ' + fmtDC(per.debut) + ' au ' + fmtDC(jours[jours.length - 1]) + '.', '@ecarts-caisse']);
      if (sansNet >= SEUILS.joursSansNettoyage) A.push(['warn', sansNet + ' ' + accord(sansNet, 'jour') + ' sans nettoyage validé', 'À reprendre avec l’équipe.', 'clean']);
      if (bientot) {
        const quoi = [...new Set((fifo || []).filter(x => x.c === 'orange')
@@ -4581,7 +4594,8 @@ function ouvrirPremierePeriode() {
          '><span class="ai">' + (a[0] === 'bad' ? '▲' : '●') + '</span>' +
          '<div><b>' + esc(a[1]) + '</b><p>' + esc(a[2]) + '</p></div>' +
          '<span class="go"><button class="btn clair sm" ' + (a[3].charAt(0) === '#'
-           ? 'data-ancre="' + a[3].slice(1) + '"' : 'data-go="' + a[3] + '"') +
+           ? 'data-ancre="' + a[3].slice(1) + '"'
+           : a[3] === '@ecarts-caisse' ? 'data-ecarts-caisse' : 'data-go="' + a[3] + '"') +
            (a[4] ? ' data-moment="' + a[4] + '"' : '') + (a[5] ? ' data-jour="' + a[5] + '"' : '') +
            '>Ouvrir</button></span></div>').join('') + '</div>'
          : carte('<div class="alerte ok"><span class="ai">•</span><div><b>Rien à signaler</b>' +
@@ -4625,6 +4639,9 @@ function ouvrirPremierePeriode() {
        if (c) c.scrollIntoView({ behavior:'smooth', block:'start' });
      });
 
+     $$('#page [data-ecarts-caisse]').forEach(b => b.onclick = () =>
+       ouvrirEcartsCaisse(per.debut, jours[jours.length - 1], joursEcart, cumulCaisse));
+
      const tt = $('#tout-traite');
      if (tt) tt.onclick = () => confirmer('Tout marquer traité ?',
        ruptures.length + ' ' + accord(ruptures.length, 'rupture sera classée', 'ruptures seront classées') + '. L’historique est conservé.', 'Tout traiter', async () => {
@@ -4658,6 +4675,22 @@ function ouvrirPremierePeriode() {
      });
    };
    
+   /* Alerte « Écart de caisse cumulé » : tous les jours de la période qui ont
+      un écart, le plus gros en premier ; chacun ouvre sa fermeture de caisse. */
+   function ouvrirEcartsCaisse(debut, fin, liste, total) {
+     const tries = liste.slice().sort((a, b) => Math.abs(b.ecart) - Math.abs(a.ecart) || a.jour.localeCompare(b.jour));
+     showSheet(
+       '<h2 id="sheet-titre">Écart de caisse : ' + eur(total) + '</h2>' +
+       '<p class="sub">Période du ' + fmtD(debut) + ' au ' + fmtD(fin) + '. ' +
+       tries.length + ' ' + accord(tries.length, 'jour') + ' avec un écart, le plus gros en premier.</p>' +
+       '<div class="stack">' + tries.map(x =>
+         '<div class="alerte ' + (Math.abs(x.ecart) > SEUILS.caisseJourEur ? 'bad' : 'info') + '"><span class="ai">●</span>' +
+         '<div><b>' + fmtD(x.jour) + '</b><p>' + (x.ecart > 0 ? '+' : '') + eur(x.ecart) + '</p></div>' +
+         '<span class="go"><button class="btn clair sm" data-jour-caisse="' + x.jour + '">Ouvrir</button></span></div>').join('') + '</div>' +
+       '<div class="actions"><button class="btn clair" data-fermer>Fermer</button></div>');
+     $$('[data-jour-caisse]').forEach(b => b.onclick = () => { closeSheet(); rendre('caisse', false, b.dataset.jourCaisse, 's'); });
+   }
+
    const kpi = (k, v, cls, d) =>
      '<div class="kpi ' + (cls || '') + '"><div class="k">' + esc(k) + '</div>' +
      '<div class="v">' + v + '</div><div class="d">' + esc(d || '') + '</div></div>';
@@ -5434,7 +5467,7 @@ function ouvrirPremierePeriode() {
        caisseVeille = k;
        if (k) {
          const rk = caisseResume(k, veille);
-         const ec = rk.ecart;
+         const ec = rk.pire;
          if (Math.abs(ec) > SEUILS.caisseJourEur) {
            const jn = JOURS_SEMAINE[jourISO(d)];
            parJour[jn] = (parJour[jn] || 0) + 1;
@@ -5978,17 +6011,40 @@ function modifierPeriode(per) {
        if (onglet === 'caisse') {
          /* Même calcul qu'ailleurs : la veille donne le fond initial manquant. */
          const rk = caisseResume(v, await DB.get('caisse:' + addD(j, -1), null));
-         lignes.push([fmtD(j), eur(rk.ca), eur(rk.ecart), rk.par || '—',
-                      Math.abs(rk.ecart) > SEUILS.caisseJourEur ? 'bad' : 'ok']);
+         /* Forme courte (la pastille coupe à 22 caractères) : « 0,00 € · C+10 E−10 ». */
+         const sg = x => (x > 0 ? '+' : x < 0 ? '−' : '') + String(+Math.abs(x).toFixed(2)).replace('.', ',');
+         const detail = rk.ecartCB !== null && rk.ecartEsp !== null && (rk.ecartCB || rk.ecartEsp)
+           ? ' · C' + sg(rk.ecartCB) + ' E' + sg(rk.ecartEsp) : '';
+         lignes.push([fmtD(j), eur(rk.ca), eur(rk.ecart) + detail, rk.par || '—',
+                      Math.abs(rk.pire) > SEUILS.caisseJourEur ? 'bad' : 'ok']);
        }
        else if (onglet === 'temp') {
-         const n = ENCEINTES.reduce((s, e) => s + (v['m_' + e.id] ? 1 : 0) + (v['s_' + e.id] ? 1 : 0), 0);
+         /* Un 0 °C saisi est un relevé : compter les cases remplies, pas les valeurs « vraies ». */
+         const saisi = x => x !== undefined && x !== null && x !== '';
+         const n = ENCEINTES.reduce((s, e) => s + (saisi(v['m_' + e.id]) ? 1 : 0) + (saisi(v['s_' + e.id]) ? 1 : 0), 0);
+         const tot = ENCEINTES.length * 2;
          const cr = ENCEINTES.filter(e => ['m','s'].some(m => etatTemp(e, v[m + '_' + e.id]) === 'crit')).length;
-         lignes.push([fmtD(j), n + ' / ' + (ENCEINTES.length * 2), cr ? cr + ' ' + accord(cr, 'critique') : 'Conforme', v.par || '—', cr ? 'bad' : 'ok']);
+         /* « Conforme » seulement si tous les relevés sont faits. */
+         lignes.push([fmtD(j), n + ' / ' + tot, cr ? cr + ' ' + accord(cr, 'critique') : n < tot ? 'Incomplet' : 'Conforme',
+                      v.par || '—', cr ? 'bad' : n < tot ? 'warn' : 'ok']);
        }
        else if (onglet === 'clean') {
          const f = Object.keys(v).filter(k => v[k] && v[k].ok).length;
-         lignes.push([fmtD(j), f + ' ' + accord(f, 'tâche'), f ? 'Fait' : 'Rien', '—', f ? 'ok' : 'bad']);
+         /* Comparer aux tâches prévues ce jour-là (comme etatNettoyage) :
+            « Fait » s'affichait avec 2 tâches sur 4. */
+         /* Seulement pour les jours saisis à l'écran hebdo : l'ancien registre
+            « clean: » a d'autres identifiants et passerait à tort en « Partiel ». */
+         const h = await DB.get('hebdo:' + j, null);
+         const prevues = h && Object.keys(h).length && typeof tachesHebdoDuJour === 'function'
+           ? (await tachesHebdoDuJour(j)) || [] : [];
+         if (prevues.length) {
+           const fp = prevues.filter(t => v[t.id] && v[t.id].ok).length;
+           const st = fp >= prevues.length ? 'ok' : (fp || f) ? 'warn' : 'bad';
+           lignes.push([fmtD(j), fp + ' / ' + prevues.length + ' ' + accord(prevues.length, 'tâche'),
+                        st === 'ok' ? 'Fait' : st === 'warn' ? 'Partiel' : 'Rien', '—', st]);
+         } else {
+           lignes.push([fmtD(j), f + ' ' + accord(f, 'tâche'), f ? 'Fait' : 'Rien', '—', f ? 'ok' : 'bad']);
+         }
        }
        else if (onglet === 'reassort') {
          /* Références faites (déclinaisons comprises), pas cases cochées :

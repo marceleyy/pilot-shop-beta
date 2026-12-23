@@ -1696,6 +1696,9 @@ V.caisse = async function () {
        : (veille.ff !== undefined && veille.ff !== '' ? num(veille.ff) : null))
     : null;
 
+  /* Moment imposé par un lien vers un autre jour : il ne vaut que ce jour-là.
+     Sinon, de retour à aujourd'hui le matin, la caisse s'ouvrait sur le soir. */
+  if (V.caisse._mJour && V.caisse._mJour !== j) { V.caisse._m = null; V.caisse._mJour = null; }
   if (!V.caisse._m) V.caisse._m = (!soirCommence() && !r.m_valide) ? 'm' : (r.s_valide ? 'm' : 's');
   let mom = V.caisse._m;
 
