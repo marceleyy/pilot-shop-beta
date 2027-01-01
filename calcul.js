@@ -542,12 +542,13 @@ const CALCUL = {
          '<div class="rang"><div style="flex:1"><h2>' + (c.essai ? 'Essai' : 'Calcul en cours') +
            ' depuis le ' + esc(fmtD(c.debut)) + '</h2>' +
          '<div class="cs">Départ ' + kgTxt(r.debut) + ' · ' + livraisonsDe(c).length + ' ' + accord(livraisonsDe(c).length, 'livraison') + ', ' +
-           n1(r.livreL) + ' L' + (c.brouillon ? ' · clôture commencée' : '') + '</div>' +
+           n1(r.livreL) + ' L' + (c.brouillon ? ' · saisie commencée' : '') + '</div>' +
          (c.essai ? '' : '<div class="mini" data-cg-suivi="' + esc(c.id) + '" style="margin-top:6px"></div>') + '</div>' +
          (c.essai ? pastille('ciel', 'ESSAI') : pastille('ok', 'OUVERT')) + '</div>' +
          '<div class="actions">' +
          '<button class="btn clair" data-cg-liv="' + esc(c.id) + '">Ajouter une livraison</button>' +
-         '<button class="btn menthe" data-cg-clo="' + esc(c.id) + '">' + (c.brouillon ? 'Reprendre la clôture' : 'Clôturer') + '</button></div>' +
+         '<button class="btn menthe" data-cg-clo="' + esc(c.id) + '">Poursuivre</button></div>' +
+         '<button class="btn clair bloc" data-cg-ouvrir="' + esc(c.id) + '" style="margin-top:8px">Ouvrir</button>' +
          '<button class="btn fantome bloc" data-cg-sup="' + esc(c.id) + '" style="margin-top:8px">Supprimer ce calcul</button>',
          c.essai ? '' : 'solide');
      };
@@ -601,6 +602,7 @@ const CALCUL = {
      const parId = id => cs.filter(c => c.id === id)[0];
      $$('[data-cg-liv]').forEach(b => b.onclick = () => ajouterLivraison(parId(b.dataset.cgLiv)));
      $$('[data-cg-clo]').forEach(b => b.onclick = () => cloturerCalcul(parId(b.dataset.cgClo)));
+     $$('[data-cg-ouvrir]').forEach(b => b.onclick = () => ouvrirCalcul(parId(b.dataset.cgOuvrir)));
      $$('[data-cg-voir]').forEach(b => b.onclick = () => voirCalcul(parId(b.dataset.cgVoir)));
      $$('[data-cg-sup]').forEach(b => b.onclick = () => {
        const c = parId(b.dataset.cgSup);
@@ -617,12 +619,16 @@ const CALCUL = {
    /* ---------------------------------------------------------------------------
       Démarrage
       ------------------------------------------------------------------------ */
-   async function demarrerCalcul() {
+   async function demarrerCalcul(essai) {
      const cs = await lireCalculs();
+     /* Un seul calcul réel à la fois : celui qui est en cours se poursuit ou
+        s'ouvre, au lieu de remplir l'étape 1 pour se voir refuser la suite. */
+     const enCoursReel = reelOuvert(cs);
+     if (enCoursReel && !essai) return choixEnCours(enCoursReel, true);
      const prec = derniereCloture(cs);
      /* Rien n'est repris sans que le manager le choisisse : la clôture
         précédente est proposée, « Compter maintenant » est coché par défaut. */
-     const w = { essai:false, debut:today(), fin:today(), source:'manuel', zones:null, livraisons:[] };
+     const w = { essai:!!essai, debut:today(), fin:today(), source:'manuel', zones:null, livraisons:[] };
      const debutReel = () => (!w.essai && w.source === 'precedent' && prec) ? prec.fin : w.debut;
      const apresCloture = () => !w.essai && !!prec && (w.source === 'precedent' || w.debut === prec.fin);
 
@@ -682,7 +688,9 @@ const CALCUL = {
            if (ouvert) {
              $('#cd-ouvert').innerHTML = '<div class="alerte warn" style="margin-top:14px"><span class="ai">●</span><div>' +
                '<b>Un calcul est déjà en cours</b><p>Démarré le ' + esc(fmtD(ouvert.debut)) +
-               '. Clôturez-le d’abord, ou choisissez « Essai ».</p></div></div>';
+               '. Poursuivez-le, ou choisissez « Essai ».</p>' +
+               '<button type="button" class="btn clair sm" id="cd-poursuivre" style="margin-top:6px">Poursuivre ce calcul</button></div></div>';
+             $('#cd-poursuivre').onclick = () => cloturerCalcul(ouvert);
              return;
            }
          }
@@ -790,6 +798,58 @@ const CALCUL = {
    }
 
    /* ---------------------------------------------------------------------------
+      Calcul en cours : le poursuivre ou l'ouvrir
+      ------------------------------------------------------------------------ */
+   function choixEnCours(c, avecEssai, plusTard) {
+     showSheet(
+       '<h2 id="sheet-titre">Calcul d’écart en cours</h2>' +
+       '<p class="sub">Démarré le ' + esc(fmtD(c.debut)) + (c.par ? ' par ' + esc(c.par) : '') +
+         '. Poursuivez-le là où il s’est arrêté, ou ouvrez-le pour voir ce qui est déjà saisi.</p>' +
+       '<div class="actions"><button class="btn clair" id="ec-ouvrir">Ouvrir</button>' +
+       '<button class="btn menthe" id="ec-poursuivre">Poursuivre</button></div>' +
+       (avecEssai ? '<button class="btn fantome bloc" id="ec-essai" style="margin-top:8px">Faire un essai à part</button>' : '') +
+       '<button class="btn fantome bloc" id="ec-tard" style="margin-top:8px">Plus tard</button>');
+     $('#ec-ouvrir').onclick = () => { closeSheet(); return ouvrirCalcul(c); };
+     $('#ec-poursuivre').onclick = () => { closeSheet(); return cloturerCalcul(c); };
+     if ($('#ec-essai')) $('#ec-essai').onclick = () => demarrerCalcul(true);
+     $('#ec-tard').onclick = () => { if (plusTard) plusTard(); closeSheet(); };
+   }
+
+   /* Ce qui est déjà saisi dans un calcul en cours. Pas de résultat ici : il
+      serait faux tant que le stock de fin et les ventes manquent. */
+   async function ouvrirCalcul(c0) {
+     if (!c0) return;
+     const c = (await DB.get(c0.id, null)) || c0;
+     if (c.statut !== 'ouvert') { closeSheet(); toast('Ce calcul n’est plus ouvert'); rendre('calcul'); return; }
+     const b = c.brouillon || {};
+     const pl = poidsLitre(c);
+     const livs = livraisonsDe(c);
+     const livL = livs.reduce((t, x) => t + num(x.litres), 0);
+     const finKg = kgZones(b.zones, pl);
+     const perteKg = kgDeLitres(b.perteL, pl) + num(b.perteKg);
+     const perteVue = b.perteL !== undefined && b.perteL !== null;
+     const bv = b.ventes || {};
+     const ventesKg = bv.mode === 'fichier' && !bv.fichier ? 0 : num(bv.kg);
+     const fin = b.fin || c.finPrevue;
+     const ligne = (lib, val) => '<div class="dl"><span class="c1">' + esc(lib) + '</span><span class="c w num">' +
+       (val || '<span class="mini">à saisir</span>') + '</span></div>';
+     showSheet(
+       '<h2 id="sheet-titre">' + (c.essai ? 'Essai' : 'Calcul') + ' en cours</h2>' +
+       '<p class="sub">Du ' + esc(fmtD(c.debut)) + (fin ? ' au ' + esc(fmtD(fin)) : '') +
+         (c.par ? ' · démarré par ' + esc(c.par) : '') + '</p>' +
+       '<div class="dense"><div class="dense-h"><span class="c1">Déjà saisi</span><span class="c w">Poids</span></div>' +
+       ligne('Stock de départ', kgTxt(num(c.depart && c.depart.kg))) +
+       ligne('Livraisons (' + n1(livL) + ' L)', kgTxt(kgDeLitres(livL, pl))) +
+       ligne('Stock de fin', finKg > 0 ? kgTxt(finKg) : '') +
+       ligne('Pertes', perteVue ? kgTxt(perteKg) : '') +
+       ligne('Ventes', ventesKg > 0 ? kgTxt(ventesKg) : '') + '</div>' +
+       (livs.length ? '<p class="mini" style="margin:14px 0 6px"><b>Livraisons</b></p>' + listeLivraisons(livs, false) : '') +
+       '<div class="actions"><button class="btn clair" data-fermer>Fermer</button>' +
+       '<button class="btn menthe" id="oc-poursuivre">Poursuivre</button></div>');
+     $('#oc-poursuivre').onclick = () => { closeSheet(); return cloturerCalcul(c); };
+   }
+
+   /* ---------------------------------------------------------------------------
       Livraisons (litres lus sur le bon)
       ------------------------------------------------------------------------ */
    function listeLivraisons(l, retirable) {
@@ -888,7 +948,7 @@ const CALCUL = {
      if (!c0) return;
      /* Relu : une livraison a pu être ajoutée sur un autre iPad. */
      const c = (await DB.get(c0.id, null)) || c0;
-     if (c.statut !== 'ouvert') { toast('Ce calcul n’est plus ouvert'); rendre('calcul'); return; }
+     if (c.statut !== 'ouvert') { closeSheet(); toast('Ce calcul n’est plus ouvert'); rendre('calcul'); return; }
      const b = c.brouillon || {};
      const w = {
        fin: b.fin || (c.finPrevue && c.finPrevue < today() && c.finPrevue >= c.debut ? c.finPrevue : today()),
@@ -899,8 +959,33 @@ const CALCUL = {
        perteKg: num(b.perteKg),
        ventes: b.ventes || { mode:'produits', lignes:null, kg:0 }
      };
-     const brouillon = () => DB.patch(c.id, { brouillon:{ fin:w.fin, zones:w.zones, perteL:w.perteL, perteKg:w.perteKg,
+     /* etape : où « Poursuivre » reprend. */
+     const brouillon = etape => DB.patch(c.id, { brouillon:{ etape:etape, fin:w.fin, zones:w.zones, perteL:w.perteL, perteKg:w.perteKg,
                                                           perteSource:w.perteSource, ventes:w.ventes } });
+     const boutonTard = '<button class="btn fantome bloc" id="ca-tard" style="margin-top:8px">Enregistrer et continuer plus tard</button>';
+     /* Un seul enregistrement à la fois : sur un Wi-Fi lent, un second appui
+        redessinait l'étape par-dessus ce qui venait d'être tapé. Si la feuille
+        a été fermée ou remplacée pendant l'attente, la suite ne s'ouvre pas. */
+     let occupe = false;
+     const passer = async (etape, suite) => {
+       if (occupe) return;
+       occupe = true;
+       const repere = $('#sheet-titre');
+       const btns = $$('#sheet-corps button').filter(x => !x.disabled);
+       btns.forEach(x => { x.disabled = true; });
+       try {
+         await brouillon(etape);
+         if ($('#sheet').hidden || !repere || !repere.isConnected) return;
+         await suite();
+       } finally { occupe = false; btns.forEach(x => { x.disabled = false; }); }
+     };
+     const arreter = etape => passer(etape, async () => {
+       closeSheet();
+       const frais = await DB.get(c.id, null);
+       if (frais && frais.statut !== 'ouvert') toast('Ce calcul vient d’être clôturé ou supprimé', 'erreur');
+       else toast('Saisie enregistrée. Touchez « Poursuivre » pour la reprendre');
+       rendre('calcul');
+     });
 
      const changerFin = f => {
        /* Pertes reprises du registre : relues pour la nouvelle période. */
@@ -912,13 +997,12 @@ const CALCUL = {
      /* Étape 1 : stock de fin, dans l'ordre du comptage en boutique. */
      const eA = () => {
        showSheet(
-         '<h2 id="sheet-titre">Clôture du calcul</h2>' +
+         '<h2 id="sheet-titre">Calcul d’écart</h2>' +
          '<p class="sub">Étape 1 sur 4 · Stock de fin (départ le ' + esc(fmtD(c.debut)) + ')</p>' +
          '<div class="champ"><label class="f">Date du comptage de fin</label>' +
          '<input type="date" id="ca-fin" min="' + esc(c.debut) + '" max="' + today() + '" value="' + esc(w.fin) + '"></div>' +
          champsZones('cf', w.zones, poidsLitre(c)) +
-         '<div class="actions"><button class="btn clair" id="ca-tard">Plus tard</button>' +
-         '<button class="btn menthe" id="ca-suiv">Suivant</button></div>');
+         '<div class="actions"><button class="btn menthe" id="ca-suiv">Suivant</button></div>' + boutonTard);
        suivreTotal('cf', poidsLitre(c));
        if (!c.essai) proposerStock('cf', w.fin, poidsLitre(c), c.id, z => { w.zones = z; eA(); });
        $('#ca-fin').onchange = () => {
@@ -929,9 +1013,7 @@ const CALCUL = {
          const f = $('#ca-fin').value;
          w.zones = lireZones('cf');
          if (finValide(f)) changerFin(f);
-         await brouillon();
-         closeSheet();
-         rendre('calcul');
+         return arreter('stock');
        };
        $('#ca-suiv').onclick = async () => {
          const f = $('#ca-fin').value;
@@ -939,8 +1021,7 @@ const CALCUL = {
          changerFin(f);
          w.zones = lireZones('cf');
          if (!(kgZones(w.zones, poidsLitre(c)) > 0)) { toast('Le stock de fin est vide : comptez au moins une zone', 'erreur'); return; }
-         await brouillon();
-         eB();
+         return passer('livraison', eB);
        };
      };
 
@@ -956,7 +1037,8 @@ const CALCUL = {
            '<div id="lv-indice"></div>' +
            '<div class="actions"><button class="btn clair" id="lv-ret">Retour</button>' +
            '<button class="btn clair" id="lv-non">Non</button>' +
-           '<button class="btn menthe" id="lv-oui">Oui</button></div>');
+           '<button class="btn menthe" id="lv-oui">Oui</button></div>' + boutonTard);
+         $('#ca-tard').onclick = () => arreter('livraison');
          if (!c.essai && debutFlux(c) <= w.fin) donneesAppli(debutFlux(c), w.fin).then(d => {
            const libres = d.livraisons.filter(p => !p.doublon);
            const box = $('#lv-indice');
@@ -964,7 +1046,7 @@ const CALCUL = {
              libres.length + ' ' + accord(libres.length, 'réception') + ' sur ces dates, ' + n1(libres.reduce((t, p) => t + p.litres, 0)) + ' L au total.</p>';
          }).catch(() => {});
          $('#lv-ret').onclick = () => eA();
-         $('#lv-non').onclick = () => { w.livraisonRecue = false; eC(); };
+         $('#lv-non').onclick = () => { w.livraisonRecue = false; return passer('pertes', eC); };
          $('#lv-oui').onclick = () => { w.livraisonRecue = true; eB(); };
          return;
        }
@@ -973,7 +1055,13 @@ const CALCUL = {
          '<p class="sub">Étape 2 sur 4 · Litrage total inscrit en bas de chaque bon</p>' +
          listeLivraisons(w.livraisons, true) + formLivraison(w.fin) + '<div id="lv-doublon"></div>' +
          '<div class="actions"><button class="btn clair" id="lv-ret">Retour</button>' +
-         '<button class="btn menthe" id="lv-suiv">Suivant</button></div>');
+         '<button class="btn menthe" id="lv-suiv">Suivant</button></div>' + boutonTard);
+       const resteLitres = () => {
+         if (!(num($('#lv-litres').value) > 0)) return false;
+         toast('Touchez « Ajouter cette livraison » ou videz le champ des litres', 'erreur');
+         return true;
+       };
+       $('#ca-tard').onclick = () => { if (!resteLitres()) return arreter('livraison'); };
        /* Les livraisons ajoutées ou retirées ici partent tout de suite, par
           ajout à des listes : fermer l'assistant ne les perd pas, et celles
           ajoutées entre-temps sur un autre iPad ne sont pas écrasées. */
@@ -984,10 +1072,10 @@ const CALCUL = {
            : DB.patch(c.id, {}, { livraisonsRetirees:xs.map(x => x.id) }));
        proposerLivraisons(w.livraisons, debutFlux(c), w.fin, ajB);
        $('#lv-ret').onclick = () => { if (!w.livraisons.length) w.livraisonRecue = undefined; eA(); };
-       $('#lv-suiv').onclick = () => {
-         if (num($('#lv-litres').value) > 0) { toast('Touchez « Ajouter cette livraison » ou videz le champ des litres', 'erreur'); return; }
+       $('#lv-suiv').onclick = async () => {
+         if (resteLitres()) return;
          if (!w.livraisons.length) { w.livraisonRecue = undefined; }
-         eC();
+         return passer('pertes', eC);
        };
      };
 
@@ -1011,7 +1099,7 @@ const CALCUL = {
          '<input type="number" id="cp-k" min="0" step="0.01" inputmode="decimal" value="' + (w.perteKg || '') + '" placeholder="0"></div>' +
          '<p class="mini" id="cp-kg" style="margin-top:8px"></p>' +
          '<div class="actions"><button class="btn clair" id="cp-ret">Retour</button>' +
-         '<button class="btn menthe" id="cp-suiv">Suivant</button></div>');
+         '<button class="btn menthe" id="cp-suiv">Suivant</button></div>' + boutonTard);
        const maj = () => { $('#cp-kg').textContent = 'Pertes : ' +
          kgTxt(kgDeLitres($('#cp-l').value, poidsLitre(c)) + Math.max(0, num($('#cp-k').value))); };
        $('#cp-l').oninput = maj; $('#cp-k').oninput = maj; maj();
@@ -1025,7 +1113,8 @@ const CALCUL = {
          if (w.perteKg > 0) w.perteSource = 'Saisie';
        };
        $('#cp-ret').onclick = () => { lire(); eB(); };
-       $('#cp-suiv').onclick = async () => { lire(); await brouillon(); eD(); };
+       $('#cp-suiv').onclick = () => { lire(); return passer('ventes', eD); };
+       $('#ca-tard').onclick = () => { lire(); return arreter('pertes'); };
      };
 
      const eD = async () => {
@@ -1078,7 +1167,7 @@ const CALCUL = {
          '</div>' +
          '<p class="mini" id="cv-total" style="margin-top:12px"></p>' +
          '<div class="actions"><button class="btn clair" id="cv-ret">Retour</button>' +
-         '<button class="btn menthe" id="cv-suiv">Voir le résultat</button></div>');
+         '<button class="btn menthe" id="cv-suiv">Voir le résultat</button></div>' + boutonTard);
 
        const lireLignes = () => {
          if (v.mode !== 'produits') return;
@@ -1150,6 +1239,7 @@ const CALCUL = {
            calcule();
          };
        }
+       $('#ca-tard').onclick = () => { lireLignes(); calcule(); return arreter('ventes'); };
        $('#cv-ret').onclick = () => { lireLignes(); calcule(); eC(); };
        if (!c.essai && debutFlux(c) <= w.fin) ventesAppli(debutFlux(c), w.fin).then(va => {
          const box = $('#cv-prop');
@@ -1169,8 +1259,7 @@ const CALCUL = {
          lireLignes(); calcule();
          if (v.mode === 'fichier' && !v.fichier) { toast('Choisissez le fichier de la caisse', 'erreur'); return; }
          if (!(v.kg > 0)) { toast('Aucune vente saisie : le résultat n’aurait pas de sens', 'erreur'); return; }
-         await brouillon();
-         eE();
+         return passer('ventes', eE);
        };
      };
 
@@ -1245,7 +1334,13 @@ const CALCUL = {
        };
      };
 
-     eA();
+     /* Reprise à l'étape où la saisie s'est arrêtée ; au comptage si le stock
+        de fin manque. « Retour » ramène aux étapes déjà remplies. */
+     /* Brouillon d'avant cette règle : sans pertes saisies, le comptage était
+        peut-être partiel, on le remontre prérempli. */
+     const etape = b.etape || (b.perteL !== undefined && b.perteL !== null ? 'ventes' : 'stock');
+     const reprise = { livraison:eB, pertes:eC, ventes:eD }[etape];
+     if (reprise && finValide(w.fin) && kgZones(w.zones, poidsLitre(c)) > 0) reprise(); else eA();
    }
 
    /* Range les produits de caisse dans les lignes du classeur (Coppa petit,
@@ -1394,7 +1489,7 @@ const CALCUL = {
    })();
 
    /* En arrivant sur « Écarts glace » (pas en le redessinant), l'appli propose
-      de faire le calcul d'écart, ou de clôturer celui qui est en cours. */
+      de faire le calcul d'écart, ou de poursuivre ou d'ouvrir celui en cours. */
    (function () {
      if (typeof rendre !== 'function') return;
      const r0 = rendre;
@@ -1404,7 +1499,7 @@ const CALCUL = {
      const poser = (titre, texte, oui, onOui) => {
        showSheet(
          '<h2 id="sheet-titre">' + esc(titre) + '</h2><p class="sub">' + esc(texte) + '</p>' +
-         '<div class="actions"><button class="btn clair" id="qe-non">' + (oui === 'Clôturer' ? 'Plus tard' : 'Non') + '</button>' +
+         '<div class="actions"><button class="btn clair" id="qe-non">Non</button>' +
          '<button class="btn menthe" id="qe-oui">' + esc(oui) + '</button></div>');
        $('#qe-non').onclick = () => { refusLe = today(); closeSheet(); };
        $('#qe-oui').onclick = () => { closeSheet(); onOui(); };
@@ -1416,9 +1511,7 @@ const CALCUL = {
          let ouvert = null;
          try { ouvert = reelOuvert(await lireCalculs()); } catch (e) {}
          if (STATE.view !== 'ecarts' || !$('#sheet').hidden) return res;
-         if (ouvert) poser('Calcul d’écart en cours',
-           'Démarré le ' + fmtD(ouvert.debut) + '. Voulez-vous le clôturer maintenant ?',
-           'Clôturer', () => cloturerCalcul(ouvert));
+         if (ouvert) choixEnCours(ouvert, false, () => { refusLe = today(); });
          else poser('Faire le calcul d’écart ?',
            'L’appli vous guide : période, stock, livraison, pertes et ventes.',
            'Oui, commencer', () => demarrerCalcul());
