@@ -1413,7 +1413,9 @@ const CALCUL = {
        (r.incoherent ? '<div class="alerte bad" style="margin-top:12px"><span class="ai">▲</span><div>' +
          '<b>Stock théorique nul ou négatif</b><p>Il a été vendu ou jeté plus que le départ et les livraisons : ' +
          'une saisie est fausse (ventes, livraisons ou stock de départ).</p></div></div>' : '') +
-       '<p class="mini" style="margin-top:10px">Écart négatif : il manque de la glace par rapport au calcul. ' +
+       '<p class="mini" style="margin-top:10px">' + (r.incoherent || !signe ? '' : r.ecart > 0
+         ? 'Écart positif : il y a plus de glace que prévu par le calcul. '
+         : 'Écart négatif : il manque de la glace par rapport au calcul. ') +
          'Objectif ±' + SEUILS.ecartGlacePct + ' %.</p>';
    }
 
