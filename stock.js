@@ -4631,7 +4631,11 @@ function confirmerOuverture(r) {
        choisit Macarons, le même mot sera cherché dans leurs saveurs. */
     let famille = r.familleDetectee || '';
     let parfum  = r.parfum || '';
-    let taille  = r.volume || FOURNISSEUR.tailleScan || FOURNISSEUR.tailleParDefaut;
+    /* 7 L n'est plus proposé au scan : choisi par erreur, il cachait le bac
+       de l'armoire au moment de la mise en vitrine. */
+    const taillesScan = FOURNISSEUR.taillesCourantes || FOURNISSEUR.taillesBac || TAILLES_BAC;
+    let taille  = taillesScan.some(t => num(t) === num(r.volume)) ? r.volume
+      : (FOURNISSEUR.tailleScan || FOURNISSEUR.tailleParDefaut);
     /* Si le lot a la forme des macarons — L + 4 chiffres + lettre — on
        présélectionne les macarons ; si c'est la forme Amorino, une glace. */
     if (!famille && r.lot) {
@@ -4643,6 +4647,13 @@ function confirmerOuverture(r) {
        quand il monte en vitrine (chambre froide −20 ou armoire −13), et
        lequel des bacs de l'armoire, pour reprendre sa date de sortie du −20. */
     let dest = '', orig = '', bacId = '', jourM13 = '';
+    /* Parfum pour lequel la personne a répondu « Non, un autre bac » : changer
+       de parfum repose la question. */
+    let autreBac = '';
+    /* Taille touchée à la main : elle n'est plus reprise du bac de l'armoire. */
+    let tailleMain = false;
+    /* Taille lue ou choisie à la main, rendue si le bac ne vient plus du −13. */
+    let tailleBase = taille;
     let armoire = [];
     /* Bac de la vitrine que le nouveau remplace (clé « g_<parfum> »), ou ''.
        Le parfum remplacé est déclaré fini : il sort des produits ouverts. */
@@ -4663,9 +4674,31 @@ function confirmerOuverture(r) {
       });
     const estGlace = () => famille === 'glace';
     const cleCourante = () => cleArticle('glace', parfum, taille);
-    const candidats = () => armoire.filter(b => b.cle === cleCourante());
+    /* Bacs du même parfum à l'armoire, quelle que soit la taille notée (une
+       taille mal choisie à l'entrée ne doit pas cacher le bac) ; ceux de la
+       taille choisie d'abord, puis du plus ancien au plus récent. */
+    const candidats = () => {
+      const memes = armoire.filter(b => {
+        const a = litArticle(b.cle);
+        return parfum && a.famille === 'glace' && a.parfum === parfum;
+      });
+      return memes.filter(b => b.cle === cleCourante())
+        .concat(memes.filter(b => b.cle !== cleCourante()));
+    };
+    /* Sorti « du −20 » alors qu'un bac du parfum est noté à l'armoire : il
+       faut dire si c'est lui, sinon il y resterait affiché. */
+    const questionArmoire = () => estGlace() && dest === 'vitrine' && orig === 'cf' &&
+      autreBac !== parfum && candidats().length > 0;
     const bacArmoire = () => (estGlace() && dest === 'vitrine' && orig === 'm13')
       ? candidats().filter(b => b.id === bacId)[0] || null : null;
+
+    /* Le bac choisi à l'armoire donne sa taille : c'est elle qui sort du stock.
+       Une taille qu'on ne propose pas (7 L noté par erreur) est ignorée. */
+    const prendreTaille = () => {
+      const b = armoire.filter(x => x.id === bacId)[0];
+      const t = b && taillesScan.filter(x => num(x) === num(litArticle(b.cle).taille))[0];
+      if (t) taille = t;
+    };
 
     const garder = () => {
       const l = $('#co-lot'); if (l) r.lot = l.value.trim().toUpperCase();
@@ -4716,11 +4749,17 @@ function confirmerOuverture(r) {
       const glace = estGlace();
       /* Bac de l'armoire : celui dont le lot correspond au scan, sinon le plus
          ancien du parfum — c'est lui qui doit partir en premier. */
-      const cands = glace ? candidats() : [];
-      if (glace && dest === 'vitrine' && orig === 'm13' &&
+      const duM13 = glace && dest === 'vitrine' && orig === 'm13';
+      if (!duM13) bacId = '';
+      if (!duM13 || !candidats().some(b => b.id === bacId)) taille = tailleBase;
+      let cands = glace ? candidats() : [];
+      if (duM13 &&
           !cands.some(b => b.id === bacId)) {
-        const parLot = r.lot ? cands.filter(b => b.lot && b.lot === String(r.lot).toUpperCase())[0] : null;
-        bacId = (parLot || cands[0] || {}).id || '';
+        const memeTaille = cands.filter(b => b.cle === cleCourante());
+        const choix = tailleMain && memeTaille.length ? memeTaille : cands;
+        const parLot = r.lot ? choix.filter(b => b.lot && b.lot === String(r.lot).toUpperCase())[0] : null;
+        bacId = (parLot || choix[0] || {}).id || '';
+        if (!tailleMain) { prendreTaille(); cands = candidats(); }
       }
       const choixDest = !glace ? ''
         : '<div class="champ" style="margin-top:16px"><label class="f">Où va ce bac ?</label>' +
@@ -4741,6 +4780,7 @@ function confirmerOuverture(r) {
                   '<div class="pastilles">' + cands.map(b =>
                     '<button type="button" class="pas' + (b.id === bacId ? ' on' : '') +
                     '" data-bac="' + esc(b.id) + '">Sorti du −20 le ' + esc(fmtDC(b.jour)) +
+                    (b.cle !== cleCourante() ? ' · ' + esc(litArticle(b.cle).taille) + ' L' : '') +
                     (b.lot ? ' · ' + esc(b.lot) : '') + '</button>').join('') + '</div>' +
                   '<p class="mini" style="margin-top:6px">Sa durée de vie compte depuis cette date.</p></div>'
                 : '<div class="champ" style="margin-top:14px"><label class="f">Sorti du −20 le</label>' +
@@ -4749,9 +4789,16 @@ function confirmerOuverture(r) {
                   'indiquez la date écrite sur le bac.</p></div>')
             : '') +
           (dest === 'vitrine' && orig === 'cf' && cands.length
-            ? '<div class="rappel" style="margin-top:12px">' + cands.length + ' ' + accord(cands.length, 'bac de ce parfum attend', 'bacs de ce parfum attendent') +
-              ' déjà à l’armoire −13, depuis le ' + esc(fmtDC(cands[0].jour)) +
-              '. Le plus ancien part d’abord.</div>'
+            ? '<div class="champ" style="margin-top:14px"><label class="f">' +
+              (cands.length > 1 ? cands.length + ' bacs de ce parfum sont notés' : 'Un bac de ce parfum est noté') +
+              ' à l’armoire −13. Est-ce ' + (cands.length > 1 ? 'l’un d’eux' : 'lui') + ' ?</label>' +
+              '<div class="pastilles">' +
+              '<button type="button" class="pas" data-orig="m13">Oui, il vient du −13</button>' +
+              '<button type="button" class="pas' + (autreBac === parfum ? ' on' : '') +
+              '" data-autrebac>Non, un autre bac</button></div>' +
+              '<p class="mini" style="margin-top:6px">À l’armoire : ' + cands.map(b =>
+                'sorti du −20 le ' + esc(fmtDC(b.jour)) + (b.cle !== cleCourante() ? ' (noté ' + esc(litArticle(b.cle).taille) + ' L)' : '') + (b.lot ? ', lot ' + esc(b.lot) : '')).join(' ; ') +
+              '.</p></div>'
             : '') +
           (dest === 'vitrine' ? choixRemplace() : '');
       const sousTitre = !glace ? 'Ce produit est ouvert et part en service.'
@@ -4804,7 +4851,7 @@ function confirmerOuverture(r) {
             '</select></div>' +
             (fam.id === 'glace'
               ? '<div class="champ" style="margin-top:14px"><label class="f">Taille du bac</label>' +
-                '<div class="pastilles">' + (FOURNISSEUR.taillesBac || TAILLES_BAC).map(t =>
+                '<div class="pastilles">' + taillesScan.map(t =>
                   '<button type="button" class="pas' + (num(t) === num(taille) ? ' on' : '') +
                   '" data-taille="' + t + '">' + t + ' L</button>').join('') + '</div></div>'
               : '')
@@ -4826,7 +4873,11 @@ function confirmerOuverture(r) {
         dessiner();
       });
       $$('[data-taille]').forEach(b => b.onclick = () => {
-        garder(); taille = b.dataset.taille; dessiner();
+        garder(); taille = tailleBase = b.dataset.taille; tailleMain = true;
+        /* Un bac noté dans cette taille passe devant ; sinon le choix reste. */
+        const noteT = candidats().filter(x => x.cle === cleCourante());
+        if (noteT.length && !noteT.some(x => x.id === bacId)) bacId = '';
+        dessiner();
       });
       $$('[data-dest]').forEach(b => b.onclick = () => {
         garder(); dest = b.dataset.dest; if (dest !== 'vitrine') orig = ''; dessiner();
@@ -4834,8 +4885,11 @@ function confirmerOuverture(r) {
       $$('[data-orig]').forEach(b => b.onclick = () => {
         garder(); orig = b.dataset.orig; dessiner();
       });
+      $$('[data-autrebac]').forEach(b => b.onclick = () => {
+        garder(); autreBac = parfum; dessiner();
+      });
       $$('[data-bac]').forEach(b => b.onclick = () => {
-        garder(); bacId = b.dataset.bac; dessiner();
+        garder(); bacId = b.dataset.bac; prendreTaille(); dessiner();
       });
       $$('[data-remp]').forEach(b => b.onclick = () => {
         garder(); remplace = b.dataset.remp; dessiner();
@@ -4867,10 +4921,19 @@ function confirmerOuverture(r) {
         if (!dest) return toast('Choisissez : vitrine ou armoire −13', 'erreur');
         /* La liste de l'armoire doit être là avant de choisir le bac : sinon
            on prendrait la date du jour et le bac resterait affiché. */
-        if (dest === 'vitrine' && orig === 'm13' && !armoireChargee) {
+        if (dest === 'vitrine' && orig && !armoireChargee) {
           await chargement;
+          /* Feuille annulée pendant l'attente : rien à enregistrer. */
+          if (fini) return;
           garder(); dessiner();
-          return toast('Vérifiez le bac de l’armoire, puis validez');
+          if (orig === 'm13' || questionArmoire()) {
+            return toast('Vérifiez le bac de l’armoire, puis validez');
+          }
+          /* La feuille a pu changer pendant l'attente : tout est revérifié. */
+          return enregistrer();
+        }
+        if (questionArmoire()) {
+          return toast('Dites si c’est le bac noté à l’armoire −13', 'erreur');
         }
         if (dest === 'vitrine' && !orig) return toast('Indiquez d’où sort le bac', 'erreur');
         if (dest === 'vitrine' && orig === 'm13' && !bacArmoire() &&
