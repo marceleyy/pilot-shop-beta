@@ -1141,7 +1141,7 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
       { retirees:[id], actives:[id], ajouts:[{ id, phase, t, cree, par }] }.
       retirees : lignes d'usine que le manager a retirées ; actives : lignes
       officielles facultatives (option:true) qu'il a activées ; ajouts : ses
-      propres lignes. Les étapes obligatoires (relevé, caisse) restent. */
+      propres lignes. Les étapes obligatoires (relevé, bacs, caisse) restent. */
    let _ckBoutique = { retirees:[], actives:[], ajouts:[] };
    function normCkBoutique(m) {
      m = (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
@@ -1204,14 +1204,19 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
    const luParMoi = m => m.luPar ? m.luPar.indexOf(STATE.user.prenom) >= 0 : !!m.lu;
    const msgs = releve.filter(m => !luParMoi(m) || m.epingle).slice(-3).reverse();
 
-  /* Deux étapes ne se cochent pas à la main : elles se constatent. Le relevé
-     des températures et le comptage de caisse doivent avoir été réellement
+  /* Trois étapes ne se cochent pas à la main : elles se constatent. Le relevé
+     des températures, le contrôle des bacs et le comptage de caisse doivent avoir été réellement
      faits dans leur écran. Cocher à la main un registre sanitaire sans l'avoir
      rempli, c'est exactement ce que l'outil doit empêcher. */
   const tempJour = await DB.get('temp:' + j, {});
   const caisseJour = await DB.get('caisse:' + j, {});
+  const bacsJour = typeof controleBacsDu === 'function' ? await controleBacsDu(j).catch(() => null) : null;
   const etatLie = (t, phase) => {
     if (!t.lien || !t.obligatoire) return null;
+    if (t.lien === 'bacs') {
+      return { fait: !!bacsJour, ou: 'bacs', quoi: 'le contrôle des bacs',
+               par: bacsJour ? bacsJour.par : null, at: bacsJour ? bacsJour.at : null };
+    }
     if (t.lien === 'temp') {
       const mom = (phase === 'fermeture') ? 's' : 'm';
       const v = tempJour.valide && tempJour.valide[mom];
@@ -1260,6 +1265,11 @@ if (MENU_PLUS.manager.indexOf('hebdo') < 0) MENU_PLUS.manager.unshift('hebdo');
      if (typeof alerteEtalonnage === 'function') {
        const ae = await alerteEtalonnage();
        if (ae) R.push(ae);
+     }
+     /* Bac trouvé dépassé ou sans date (bacs.js). */
+     if (typeof alerteBacs === 'function') {
+       const ab = await alerteBacs(true);
+       if (ab) R.push(ab);
      }
    
      const phase = STATE.phase === 'service' ? 'service' : STATE.phase;
@@ -2637,7 +2647,7 @@ V.parametres = async function () {
     /* Même gabarit que la carte du dessus : le détail vit sur sa page. */
     carte(entete('✅', 'Check-lists', 'Ouverture, service et fermeture.') +
       '<p class="mini">Gardez ou retirez les lignes officielles, activez celles de la formation ' +
-      'qui vous manquent et ajoutez les vôtres. Le relevé des températures et la caisse restent obligatoires.</p>' +
+      'qui vous manquent et ajoutez les vôtres. Le relevé des températures, le contrôle des bacs et la caisse restent obligatoires.</p>' +
       '<button class="btn clair bloc" id="ck-ouvrir" style="margin-top:14px">Choisir les lignes</button>', 'solide') +
 
     carte(entete('⏲️', 'Minuteurs de décongélation', 'Fiche f15, à 0/+4 °C.') +
