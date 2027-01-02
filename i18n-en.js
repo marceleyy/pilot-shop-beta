@@ -132,6 +132,7 @@ const TRAD_EN = {
   'Tout correspond, valider': 'Everything matches, validate',
   'Le bac n’est plus là : il est fini': 'The tub is gone: it is finished',
   'Le bac est jeté': 'The tub was thrown away',
+  'Le bac est abîmé : jeté': 'The tub is damaged: thrown away',
   'Le bac est là, mais avec une autre date': 'The tub is here, but with another date',
   'Aucune date sur le bac': 'No date on the tub',
   'Ajouter ce bac': 'Add this tub',

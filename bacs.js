@@ -208,12 +208,15 @@ function bcVitrine(f, apres) {
     '<p class="sub">Dans l’application : sorti du −20 le ' + esc(fmtDC(f.ouv)) + ' · lot ' + esc(f.lot) + '</p>' +
     '<div class="stack">' +
     '<button class="btn clair bloc" id="bc-fini">Le bac n’est plus là : il est fini</button>' +
-    '<button class="btn corail bloc" id="bc-jete">Le bac est jeté</button>' +
+    '<button class="btn corail bloc" id="bc-jete">' + (f.c === 'rouge' ? 'Le bac est jeté' : 'Le bac est abîmé : jeté') + '</button>' +
     '<button class="btn clair bloc" id="bc-date">Le bac est là, mais avec une autre date</button></div>' +
     '<div class="actions"><button class="btn clair" data-fermer>Annuler</button></div>');
-  const retirer = perte => bcFaire(async () => {
+  const etape = bcEtapes();
+  const retirer = voulu => bcFaire(async () => {
+    /* Perte déjà inscrite avant une panne : le bac reste jeté. */
+    const perte = voulu || etape.faite('perte');
     if (!await bcToujoursLa(f)) return bcDejaRegle(apres);
-    await retirerLotOuvert(f, perte, !perte);
+    await retirerLotOuvert(f, perte, !perte, null, etape);
     closeSheet();
     apres();
   });
@@ -251,7 +254,7 @@ function bcTrouve(t, vitrine, apres) {
       (t.j ? 'Il a dépassé sa durée de vie.' : 'Sans date, on ne peut pas prouver qu’il est encore bon.') + '</p></div></div>' : '') +
     '<div class="stack" style="margin-top:14px">' +
     (peut ? '<button class="btn menthe bloc" id="bt-enr">Enregistrer l’ouverture</button>' : '') +
-    '<button class="btn corail bloc" id="bt-jete">Jeté</button>' +
+    '<button class="btn corail bloc" id="bt-jete">' + (t.aJeter ? 'Jeté' : 'Abîmé : jeté') + '</button>' +
     /* Au −13, un bac est encore au stock : il ne finit pas là. */
     (t.lieu === 'm13' ? '' : '<button class="btn clair bloc" id="bt-fini">Fini, pas jeté</button>') +
     '<button class="btn clair bloc" id="bt-err">Noté par erreur</button></div>' +
@@ -275,7 +278,7 @@ function bcTrouve(t, vitrine, apres) {
       await etape('perte', () => ajouterMouvement('perte', cleArticle('glace', t.p, t.tl), 1, { lot:t.l, motif:'armoire' }));
     } else if (v === 'jete') {
       await etape('perte', () => DB.push('pertes:' + today(), { id:uid(), produit:t.p + (t.l ? ' (lot ' + t.l + ')' : ''), nombre:1,
-        litrage:num(t.tl) || FOURNISSEUR.tailleParDefaut, parUnite:true, motif:'perime',
+        litrage:num(t.tl) || FOURNISSEUR.tailleParDefaut, parUnite:true, motif:t.aJeter ? 'perime' : 'casse',
         par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() }));
       await cumulerPertesMois(today());
     }

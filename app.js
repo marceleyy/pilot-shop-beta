@@ -4827,7 +4827,11 @@ function ouvrirPremierePeriode() {
    /* perte faux : bac de glace fini (vendu) sans que sa fin ait été tracée.
       Il sort des produits ouverts sans entrer au registre des pertes : le
       compter jeté (3 ou 5 L pleins) gonflait le poids jeté de l'écart. */
-   async function retirerLotOuvert(f, perte, declare, mois) {
+   /* etape (facultatif, bcEtapes de bacs.js) : un nouvel essai après une panne
+      n'inscrit pas la perte une seconde fois. */
+   async function retirerLotOuvert(f, perte, declare, mois, etape) {
+     /* Jeté avant sa date (contrôle des bacs) : abîmé, pas périmé. */
+     const perime = f.c === 'rouge';
      /* Litrage réel du lot : sa taille de bac pour une glace (5 L par
         défaut si elle n'a pas été saisie), 0 pour le reste — une
         chantilly ou un coulis n'a pas de litrage de glace, et lui
@@ -4835,8 +4839,9 @@ function ouvrirPremierePeriode() {
      const glace = f.type === 'g' || f.famille === 'glace';
      const litrage = glace ? (num(f.taille) || FOURNISSEUR.tailleParDefaut) : 0;
      if (perte) {
-       await DB.push('pertes:' + today(), { id:uid(), produit:f.nom + ' (lot ' + f.lot + ')', nombre:1,
-         litrage:litrage, parUnite:true, motif:'perime', par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() });
+       const inscrire = () => DB.push('pertes:' + today(), { id:uid(), produit:f.nom + ' (lot ' + f.lot + ')', nombre:1,
+         litrage:litrage, parUnite:true, motif:perime ? 'perime' : 'casse', par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() });
+       await (etape ? etape('perte', inscrire) : inscrire());
        await cumulerPertesMois(today());
      }
      /* Marqué jeté plutôt que supprimé : « lots: » est fusionné avec la
@@ -4848,7 +4853,7 @@ function ouvrirPremierePeriode() {
                                                  fini:!perte });
        await DB.set('lots:' + moisLot, rec);
      }
-     await feed(perte ? 'warn' : 'ok', STATE.user.prenom + (perte ? ' a jeté ' + f.nom + ' (DLC dépassée)'
+     await feed(perte ? 'warn' : 'ok', STATE.user.prenom + (perte ? ' a jeté ' + f.nom + (perime ? ' (DLC dépassée)' : ' (abîmé, avant sa date)')
        : declare ? ' a déclaré fini ' + (glace ? 'le bac ' : '') + f.nom + ' (lot ' + f.lot + ')'
        : ' a retiré ' + f.nom + ' (bac fini, non tracé)'));
      toast(perte ? 'Perte enregistrée' : declare ? (glace ? 'Bac fini, retiré de la vitrine' : 'Produit fini, retiré des produits ouverts')
