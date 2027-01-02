@@ -6718,7 +6718,7 @@ function modifierPeriode(per) {
      '11131':112, '11132':149, '11133':208,
      '15111':470, '15112':930,
      '12115':160, '12121':160, '12122':160, '12123':160, '12126':160,
-     '14111':160, '14121':160, '14127':160, '14131':160, '14132':200, '14133':160,
+     '14111':160, '14121':160, '14127':160, '14131':80, '14132':200, '14133':160,
      /* Macarons et gianduiotto : hors du calcul d'écart. */
      '13111':0,   '13112':0,   '13113':0,   '13114':0,   '13116':0,   '13141':0,  '17010':0,
      '41171':80,  '41173':80,  '41175':80,  '41116':100,
@@ -6745,7 +6745,7 @@ function modifierPeriode(per) {
      [/^CHOCO ?CONE ENFANT/, 67], [/^CHOCO ?CONE PETIT/, 112], [/^CHOCO ?CONE CLASSI/, 149], [/^CHOCO ?CONE GRAND/, 208],
      [/^CORNET ENFANT/, 69], [/^CORNET PETIT/, 114], [/^CORNET CLASSI/, 153], [/^CORNET GRAND/, 224],
      [/^(BAC|COFFRET) .*\b550 ?ML\b/, 470], [/^(BAC|COFFRET) .*\b(1100 ?ML|1 1 ?L)\b/, 930],
-     [/SHAKE|SORBET DRINK/, 160], [/^AFFOGATO/, 160], [/^ESPRESSO FRAPPE/, 200], [/^INCONTOURNABLE/, 80],
+     [/SHAKE|SORBET DRINK/, 160], [/^AFFOGATO/, 80], [/^ESPRESSO FRAPPE/, 200], [/^INCONTOURNABLE/, 80],
      [/^COUPE/, 160], [/^BRIOCHE .*X ?2\b/, 160], [/^BRIOCHE GLACE/, 100],
      /* « x2 glace », « 2 glaces » : 50 g par boule, comme le classeur. */
      [/\b(X ?1 GLACE|1 GLACE)\b/, 50], [/\bX? ?2 GLACES?\b/, 100], [/\bX? ?3 GLACES?\b/, 150],
@@ -6753,10 +6753,13 @@ function modifierPeriode(per) {
      /* Gaufres et crêpes (manager) : traditionnelle 1 boule, délicieuse 2,
         parfaite 3 — colonnes x1, x2, x3 glace du classeur. */
      [/^(GAUFRE|CREPE) TRADITIONNELLE/, 50], [/^(GAUFRE|CREPE) DELICIEUSE/, 100], [/^(GAUFRE|CREPE) PARFAITE/, 150],
-     /* Crêpe gianduja : vendue avec une boule (liste du manager). */
-     [/^CREPE GIANDUJA\b/, 50],
-     /* Autres crêpes ou gaufres nature (sucre, chocolat…) : sans glace. */
+     /* « Crêpe glace », « Gaufre glace » : 2 boules (recette Amorino). */
+     [/^(GAUFRE|CREPE) GLACE$/, 100],
+     /* Autres crêpes ou gaufres (sucre, ou coulis : gianduja, chocolat,
+        pistache, caramel) : sans glace (manager, 02/01/2027). */
      [/^(GAUFRE|CREPE)\b/, 0],
+     /* Cookie al gelato : rouleau de 50 g (recette Amorino). */
+     [/^COOKIE GELATO/, 50],
      [/GELATO|^BRIOCHE/, null]
    ];
    const nomCaisse = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -6952,9 +6955,9 @@ function modifierPeriode(per) {
              const sku = cSku ? String(r[cSku]).trim() : '';
              const n0 = nomCaisse(nom);
              if (HORS_ECART.test(n0)) return;
-             /* Gaufres et crêpes : le libellé dit le nombre de boules, il passe
+             /* Gaufres, crêpes, affogatos : le libellé dit le nombre de boules, il passe
                 devant le grammage du SKU ; s'il n'est pas reconnu, le SKU décide. */
-             const gNom = /^(GAUFRE|CREPE) /.test(n0) ? grammageNom(nom) : undefined;
+             const gNom = /^(GAUFRE|CREPE|AFFOGATO)\b/.test(n0) ? grammageNom(nom) : undefined;
              const parNom = gNom > 0 ? gNom : undefined;
              let gr = (retenus && num(retenus[n0]) > 0) ? num(retenus[n0])
                : parNom !== undefined ? parNom

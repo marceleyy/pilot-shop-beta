@@ -42,14 +42,15 @@ const CALCUL = {
   /* Taille des bacs entamés estimés au quart. */
   tailleQuarts: 5,
   /* Produits et grammages du classeur Amorino (poids de glace théorique, cornet
-     ou coque déduit), proposés tant qu'aucun catalogue n'a été retenu. */
+     ou coque déduit), proposés tant qu'aucun catalogue n'a été retenu.
+     Affogato : 1 boule de 80 g depuis octobre 2026 (160 g avant). */
   produitsDefaut: [
     ['Coppa enfant', 81], ['Coppa petit', 133], ['Coppa classic', 163], ['Coppa grand', 221],
     ['Coppa géant', 275], ['Coppa à partager', 529], ['Cornetto enfant', 69], ['Cornetto petit', 114],
     ['Cornetto classique', 153], ['Cornetto grand', 224], ['Choco-cône enfant', 67], ['Choco-cône petit', 112],
     ['Choco-cône classique', 149], ['Choco-cône grand', 208], ['Coffret 550 ml', 470], ['Coffret 1100 ml', 930],
     ['Brioche Glace', 100], ['Brioche x1 glace', 50], ['Brioche x2 glace', 160], ['Sorbet Drink', 160],
-    ['Coupe Gourmand', 160], ['Milkshake', 160], ['Affogato al caffé', 160], ['Affogato al Chocolat', 160],
+    ['Coupe Gourmand', 160], ['Milkshake', 160], ['Affogato al caffé', 80], ['Affogato al Chocolat', 80],
     ['Espresso Frappé', 200], ['Incontour', 80], ['Gaufre x1 glace', 50], ['Gaufre x2 glace', 100],
     ['Gaufre x3 glace', 150], ['Crêpe x1 glace', 50], ['Crêpe x2 glace', 100], ['Crêpe x3 glace', 150],
     ['Cornet Sans Gluten', 153], ['Extra glace x1', 50], ['Extra glace x2', 100]
@@ -70,8 +71,8 @@ const CALCUL = {
     [/^SORBET DRINK/, 'Sorbet Drink'], [/^COUPE|^CG /, 'Coupe Gourmand'], [/SHAKE/, 'Milkshake'],
     [/^AFFOGATO CHOC/, 'Affogato al Chocolat'], [/^AFFOGATO/, 'Affogato al caffé'],
     [/^ESPRESSO FRAPPE/, 'Espresso Frappé'], [/^INCONTOURNABLE/, 'Incontour'],
-    [/^GAUFRE .*\b(X ?3|3) GLACES?\b/, 'Gaufre x3 glace'], [/^GAUFRE .*\b(X ?2|2) GLACES?\b/, 'Gaufre x2 glace'], [/^GAUFRE PARFAITE/, 'Gaufre x3 glace'], [/^GAUFRE DELICIEUSE/, 'Gaufre x2 glace'], [/^GAUFRE/, 'Gaufre x1 glace'],
-    [/^CREPE .*\b(X ?3|3) GLACES?\b/, 'Crêpe x3 glace'], [/^CREPE .*\b(X ?2|2) GLACES?\b/, 'Crêpe x2 glace'], [/^CREPE PARFAITE/, 'Crêpe x3 glace'], [/^CREPE DELICIEUSE/, 'Crêpe x2 glace'], [/^CREPE/, 'Crêpe x1 glace'],
+    [/^GAUFRE .*\b(X ?3|3) GLACES?\b/, 'Gaufre x3 glace'], [/^GAUFRE .*\b(X ?2|2) GLACES?\b/, 'Gaufre x2 glace'], [/^GAUFRE PARFAITE/, 'Gaufre x3 glace'], [/^GAUFRE (DELICIEUSE|GLACE$)/, 'Gaufre x2 glace'], [/^GAUFRE/, 'Gaufre x1 glace'],
+    [/^CREPE .*\b(X ?3|3) GLACES?\b/, 'Crêpe x3 glace'], [/^CREPE .*\b(X ?2|2) GLACES?\b/, 'Crêpe x2 glace'], [/^CREPE PARFAITE/, 'Crêpe x3 glace'], [/^CREPE (DELICIEUSE|GLACE$)/, 'Crêpe x2 glace'], [/^CREPE/, 'Crêpe x1 glace'],
     [/^EXTRA GLACE X ?2/, 'Extra glace x2'], [/^EXTRA GLACE/, 'Extra glace x1']
   ]
 };
