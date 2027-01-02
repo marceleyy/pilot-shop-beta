@@ -2889,12 +2889,15 @@ async function purgerLocalAncien() {
       16. VUE — BIBLIOTHÈQUE
       ========================================================================== */
    V.fiches = async function () {
+     await irCharger();
+     irSynchro();   // images des recettes (images-recettes.js), en arrière-plan
+     if (STATE.view !== 'fiches') return;
      const cats = FICHES.map(f => f.cat).filter((c, i, a) => a.indexOf(c) === i);
    
      $('#page').innerHTML = cats.map(c =>
        '<div class="entete"><h3>' + esc(c) + '</h3></div><div class="stack">' +
        FICHES.filter(f => f.cat === c).map(f =>
-         carte('<div class="rang">' +
+         carte('<div class="rang">' + irVignette(f) +
            '<div style="flex:1;min-width:0"><b>' + esc(f.titre) + '</b>' +
            '<div class="mini">' + esc(f.resume) + '</div></div>' +
            pastille('n', f.duree) + '</div>', 'tap').replace('<div class="card', '<div data-f="' + f.id + '" class="card')
@@ -3006,6 +3009,7 @@ function quitterAncienneBoutique(ancienne) {
     Object.keys(localStorage).filter(k => k.indexOf(p) === 0 && garder.indexOf(k) < 0)
       .forEach(k => localStorage.removeItem(k));
     fileEcrire(f);
+    if (typeof irEffacer === 'function') irEffacer();   // images des recettes
     return f.filter(x => x.site === ancienne).length;
   } catch (e) { return 0; }
 }
@@ -3037,6 +3041,8 @@ async function viderAppareil(garderRattachement) {
       for (const n of noms) { await caches.delete(n); cachesEff++; }
     }
   } catch (e) {}
+  /* Copie hors ligne des images de recettes (images-recettes.js). */
+  if (typeof irEffacer === 'function') await irEffacer();
   return { cles: cles, caches: cachesEff, sw: sw };
 }
 
