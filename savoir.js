@@ -319,6 +319,7 @@ function svCategories(index) {
 }
 
 async function ouvrirLoupe(qInitiale, catInitiale) {
+  irSynchro();   // images des recettes (images-recettes.js), en arrière-plan
   let q = qInitiale || '';
   showSheet(
     '<h2 id="sheet-titre">Loupe</h2>' +
@@ -369,12 +370,12 @@ async function ouvrirLoupe(qInitiale, catInitiale) {
     }
     zone.innerHTML = (enCat ? '<div class="entete"><h3>' + esc(cat) + '</h3>' +
       '<button type="button" class="btn fantome" id="sv-cats">‹ Catégories</button></div>' : '') +
-      '<div class="stack">' + r.liste.map((x, i) =>
-      '<button type="button" class="menu-item" data-sv-i="' + i + '" style="text-align:left">' +
+      '<div class="stack">' + r.liste.map((x, i) => { const vig = irVignette(x.d); return (
+      '<button type="button" class="menu-item' + (vig ? ' ir-avec' : '') + '" data-sv-i="' + i + '" style="text-align:left">' + vig +
       '<span class="mi-tx"><span class="mi-t">' + svSurligner(x.d.titre, r.mots) + '</span>' +
       '<span class="mi-s">' + esc(x.d.categorie || 'Sans catégorie') + '</span>' +
       '<span class="mi-s" style="margin-top:4px">' + svExtrait(x.d.texte, r.mots) + '</span></span>' +
-      '<span class="mi-fl">›</span></button>').join('') + '</div>';
+      '<span class="mi-fl">›</span></button>'); }).join('') + '</div>';
     if ($('#sv-cats')) $('#sv-cats').onclick = () => { cat = ''; afficher(); };
     const c0 = enCat ? cat : '';
     $$('#sv-res [data-sv-i]').forEach(b => b.onclick = () => {
@@ -483,7 +484,7 @@ function ficheHtml(f, mots) {
     else etapes.push(x);
   });
   return '<h2 id="sheet-titre">' + svSurligner(f.titre, mots || []) + '</h2>' +
-    '<div class="fx-meta">' + pastille('n', f.cat) + (f.duree ? pastille('ciel', f.duree) : '') + '</div>' +
+    '<div class="fx-meta">' + pastille('n', f.cat) + (f.duree ? pastille('ciel', f.duree) : '') + '</div>' + irBloc(f) +
     (f.resume ? '<p class="fx-lead">' + svEnrichir(f.resume, mots) + '</p>' : '') +
     (etapes.length ? '<h3 class="fx-h">Étapes</h3>' + svEtapes(etapes, mots) : '') +
     sections.map(s => '<h3 class="fx-h">' + esc(s.titre) + '</h3><div class="card fx-bloc">' + svEnrichir(s.texte, mots) + '</div>').join('') +
@@ -518,7 +519,7 @@ function entreeHtml(d, mots) {
     else html += b.l.map(x => '<p class="fx-p">' + svEnrichir(x, mots) + '</p>').join('');
   });
   return '<h2 id="sheet-titre">' + svSurligner(d.titre, mots || []) + '</h2>' +
-    '<div class="fx-meta">' + pastille('n', d.categorie || 'Sans catégorie') + '</div>' + html;
+    '<div class="fx-meta">' + pastille('n', d.categorie || 'Sans catégorie') + '</div>' + irBloc(d) + html;
 }
 
 /* Une fiche de la Bibliothèque, ouverte depuis la Bibliothèque. */
@@ -771,8 +772,10 @@ function ouvrirImportSavoir() {
    ------------------------------------------------------------------------ */
 V.savoir = async function () {
   $('#vue-actions').innerHTML =
+    '<button class="btn clair sm" id="sv-img">Images</button>' +
     '<button class="btn clair sm" id="sv-imp">Importer</button>' +
     '<button class="btn amorino sm" id="sv-add">+ Ajouter</button>';
+  $('#sv-img').onclick = ouvrirImagesRecettes;
   $('#sv-imp').onclick = ouvrirImportSavoir;
   $('#sv-add').onclick = () => ouvrirFormulaireSavoir({}, () => rendre('savoir'));
 
