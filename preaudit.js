@@ -249,6 +249,13 @@ async function controlesPreAudit(fin, nbJours, finDue) {
       : armoire.length ? armoire.length + ' ' + accord(armoire.length, 'bac', 'bacs') + ' à l’armoire, dans leur durée'
       : 'Aucun bac noté à l’armoire −13', 'lots');
 
+  /* Bacs vus en boutique, dépassés ou sans date, absents des deux listes
+     ci-dessus (bacs.js). La ligne n'existe que s'il y en a. */
+  const trouves = typeof bacsTrouvesAJeter === 'function' ? await bacsTrouvesAJeter().catch(() => []) : [];
+  if (trouves.length) add('vitrine', 'bacs-trouves', 'Bacs trouvés au contrôle quotidien', 'bad',
+    trouves.length + ' ' + accord(trouves.length, 'bac dépassé ou sans date', 'bacs dépassés ou sans date') +
+      ', encore en boutique : ' + paListe(trouves.map(b => b.p)), 'bacs');
+
   /* Journal des ouvertures (stock.js), sur une fenêtre plus longue pour les
      coulis et toppings. */
   const depuis = addD(fin, -PREAUDIT.lectureJours);
@@ -890,7 +897,8 @@ async function htmlConformite() {
   /* Les DLC se lisent aujourd'hui (produits ouverts en ce moment). Une
      semaine sans lot ouvert n'est pas un défaut : le nombre reste en texte. */
   const fifo = await calculFIFO(monthKey(j));
-  const depasses = fifo.filter(f => f.c === 'rouge');
+  const depasses = fifo.filter(f => f.c === 'rouge').concat(typeof bacsTrouvesAJeter === 'function'
+    ? (await bacsTrouvesAJeter().catch(() => [])).map(b => ({ nom:b.p })) : []);
   const ouv = { c: depasses.length ? 'bad' : 'ok',
     texte: ctl('lots').texte + ' · ' + (depasses.length
       ? depasses.length + ' ' + accord(depasses.length, 'produit dépassé', 'produits dépassés') + ' : ' +

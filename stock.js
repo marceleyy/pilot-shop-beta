@@ -4408,11 +4408,14 @@ async function noterArmoire(ev) {
 
 /* Retirer un bac de l'armoire sans le monter en vitrine : jeté (il sort du
    stock, comme une perte) ou noté par erreur (le stock ne bouge pas). */
-function retirerDeArmoire(b) {
+/* apres : suite à donner au lieu de redessiner la Traçabilité ; monter : ajoute
+   « Monté en vitrine » (contrôle des bacs, bacs.js). */
+function retirerDeArmoire(b, apres, monter) {
   showSheet(
     '<h2 id="sheet-titre">' + esc(libelleArticle(b.cle)) + '</h2>' +
     '<p class="cs">À l’armoire depuis le ' + esc(fmtD(b.jour)) + (b.lot ? ' · lot ' + esc(b.lot) : '') + '</p>' +
     '<div class="stack" style="margin-top:14px">' +
+    (monter ? '<button class="btn menthe bloc" id="ar-monte">Monté en vitrine</button>' : '') +
     '<button class="btn corail bloc" id="ar-jete">Jeté (périmé ou abîmé)</button>' +
     '<button class="btn clair bloc" id="ar-err">Noté par erreur</button></div>' +
     '<div class="actions"><button class="btn clair" data-fermer>Annuler</button></div>');
@@ -4421,12 +4424,19 @@ function retirerDeArmoire(b) {
     if (enCours) return;
     enCours = true;
     try {
+      /* Déjà sorti depuis un autre iPad : ne pas le jeter deux fois. */
+      if (!(await bacsArmoire()).some(x => x.id === b.id)) {
+        closeSheet();
+        toast('Ce bac est déjà sorti de l’armoire', 'erreur');
+        if (apres) apres(); else rendre('lots');
+        return;
+      }
       /* La sortie d'armoire d'abord : sans effet sur le stock, elle empêche
          un second appui de jeter deux fois le même bac. */
       await noterArmoire({ t: 'sortie', r: b.id, v: v });
       if (v === 'perte') await ajouterMouvement('perte', b.cle, 1, { lot: b.lot, motif: 'armoire' });
       closeSheet();
-      rendre('lots');
+      if (apres) apres(); else rendre('lots');
       feed(v === 'perte' ? 'warn' : 'ok', STATE.user.prenom +
         (v === 'perte' ? ' a jeté ' : ' a retiré (erreur de saisie) ') +
         libelleArticle(b.cle) + ' de l’armoire −13').catch(() => {});
@@ -4434,6 +4444,7 @@ function retirerDeArmoire(b) {
       toast('Enregistrement impossible, réessayez', 'erreur');
     } finally { enCours = false; }
   };
+  if (monter) $('#ar-monte').onclick = monter;
   $('#ar-jete').onclick = () => sortir('perte');
   $('#ar-err').onclick = () => sortir('erreur');
 }
@@ -4646,7 +4657,8 @@ function confirmerOuverture(r) {
     /* Glace seulement : où va le bac (vitrine ou armoire −13), d'où il sort
        quand il monte en vitrine (chambre froide −20 ou armoire −13), et
        lequel des bacs de l'armoire, pour reprendre sa date de sortie du −20. */
-    let dest = '', orig = '', bacId = '', jourM13 = '';
+    /* r.dest, r.orig, r.ouv : déjà connus quand on vient du contrôle des bacs. */
+    let dest = r.dest || '', orig = r.orig || '', bacId = '', jourM13 = r.dest && r.ouv ? r.ouv : '';
     /* Parfum pour lequel la personne a répondu « Non, un autre bac » : changer
        de parfum repose la question. */
     let autreBac = '';
@@ -4758,7 +4770,9 @@ function confirmerOuverture(r) {
         const memeTaille = cands.filter(b => b.cle === cleCourante());
         const choix = tailleMain && memeTaille.length ? memeTaille : cands;
         const parLot = r.lot ? choix.filter(b => b.lot && b.lot === String(r.lot).toUpperCase())[0] : null;
-        bacId = (parLot || choix[0] || {}).id || '';
+        /* r.bacId : ligne touchée au contrôle des bacs. */
+        const voulu = r.bacId ? choix.filter(b => b.id === r.bacId)[0] : null;
+        bacId = (voulu || parLot || choix[0] || {}).id || '';
         if (!tailleMain) { prendreTaille(); cands = candidats(); }
       }
       const choixDest = !glace ? ''
@@ -4975,7 +4989,15 @@ function confirmerOuverture(r) {
           'Une livraison de ' + manque.article + ' attend la confirmation d’un manager : ' +
           'ses bacs ne sont pas encore au stock. Ne la saisissez pas une seconde fois, ' +
           'demandez au manager de la confirmer.',
-          'Ouvrir quand même', () => { poser(fam, lot); }, annuler);
+          'Ouvrir quand même', async () => {
+            /* Même règle que plus bas : la feuille refermée n'est pas un abandon. */
+            lacher();
+            try { await poser(fam, lot); }
+            catch (e) {
+              toast('Enregistrement impossible, réessayez', 'erreur');
+              if (!fini) { fini = true; resolve(false); }
+            }
+          }, annuler);
       }
       if (manque) {
         return confirmer('Ce bac n’est plus au stock',
@@ -5007,7 +5029,9 @@ function confirmerOuverture(r) {
       /* Vers l'armoire −13 : le bac reste au stock, on note seulement sa date
          de sortie du −20 — c'est elle qui fera partir sa durée de vie. */
       if (fam.id === 'glace' && dest === 'm13') {
-        await noterArmoire({ t: 'entree', c: cle, l: lot || '', j: today() });
+        await noterArmoire({ t: 'entree', c: cle, l: lot || '',
+          /* Date lue sur un bac trouvé au contrôle : il ne repart pas pour dix jours. */
+          j: r.dest && r.ouv && r.ouv <= today() ? r.ouv : today() });
         fini = true;
         closeSheet();
         resolve(true);

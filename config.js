@@ -1833,7 +1833,7 @@ const CHECKLISTS = {
       /* option:true = ligne de la check-list officielle (formation 2025-2026)
          que le manager active ou non pour sa boutique (Réglages › Check-lists).
          Sans option : active par défaut, le manager peut la retirer, sauf les
-         étapes obligatoires (relevé, caisse). */
+         étapes obligatoires (relevé, bacs, caisse). */
       { id:'o13', t:'Déverrouiller l’alarme, allumer les lumières, la radio et la caisse', option:true },
       { id:'o01', t:'Se mettre en tenue et retirer tous les bijoux' },
       { id:'o14', t:'Se laver les mains', option:true },
@@ -1855,6 +1855,8 @@ const CHECKLISTS = {
       { id:'o16', t:'Sortir les cakes, cookies et tartes et vérifier leur DLC', option:true },
       { id:'o22', t:'Mettre en premier les bacs entamés la veille, étiquette vers le fond', option:true },
       { id:'o10', t:'Mettre les glaces dans la vitrine' },
+      /* Un bac jamais scanné est invisible pour les alertes de DLC (bacs.js). */
+      { id:'o26', t:'Contrôler les bacs : vitrine et armoire −13', lien:'bacs', obligatoire:true },
       { id:'o11', t:'Compter le fond de caisse', lien:'caisse', obligatoire:true },
       /* Ajoutée le 11/12/2026 : kit allergène complet, point CRITIQUE de l'audit. */
       { id:'o12', t:'Vérifier le kit allergène : boîte complète, au moins 5 spatules propres', fiche:'f12' }

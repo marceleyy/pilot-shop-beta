@@ -139,6 +139,8 @@
      ['tache-photo:', 'checklists'],
      /* Étalonnage mensuel des thermomètres (etalonnage.js) : un document par mois. */
      ['etalonnage:',  'checklists'],
+     /* Contrôle quotidien des bacs (bacs.js) : un document par mois. */
+     ['bacs:',        'checklists'],
      ['hebdo',        'reglages'],
      ['catalogue:',   'reglages'],
      /* Mise en route d'une nouvelle boutique (guide.js). */
@@ -181,6 +183,8 @@
                       'feed:', 'pertes:',
                       /* Tests d'étalonnage : en ajout seul, un par appareil. */
                       'etalonnage:',
+                      /* Contrôle des bacs (bacs.js) : en ajout seul. */
+                      'bacs:',
                       /* Tâches à rythme propre : un champ par tâche (id). */
                       'asynchrones'];
    const aFusionner = cle => FUSIONNER.some(p => cle.indexOf(p) === 0);
@@ -202,7 +206,7 @@
       iPads qui y posent chacun un bac ne doivent pas s'effacer. */
    /* « pertes: » : une perte retirée est marquée « supprime », comme une preuve. */
    const UNIR = ['ruptures', 'releve', 'anomalies', 'reception:', 'stock:mv:', 'stock:sec-mv', 'stock:m13:', 'pointage:', 'preuves:',
-                 'feed:', 'pertes:', 'etalonnage:'];
+                 'feed:', 'pertes:', 'etalonnage:', 'bacs:'];
    const ts = x => (x && (x.a || x.at)) || '';
    /* « k » : identifiant de ligne du journal, dont « id » est celui de la personne. */
    const idLigne = x => x && (x.k || (typeof x.x === 'string' && x.par !== undefined ? 'f|' + ts(x) + '|' + x.x : x.id) || [ts(x), x.c || x.cle, x.t || x.type, x.e || x.employe || '',
@@ -4506,6 +4510,11 @@ function ouvrirPremierePeriode() {
        const ae = await alerteEtalonnage();
        if (ae) A.push(ae);
      }
+     /* Contrôle quotidien des bacs, vitrine et −13 (bacs.js). */
+     if (typeof alerteBacs === 'function') {
+       const ab = await alerteBacs();
+       if (ab) A.push(ab);
+     }
      /* Tâches et réparations en retard ou urgentes (taches.js). */
      if (typeof alerteTaches === 'function') {
        const at = await alerteTaches();
@@ -4815,6 +4824,42 @@ function ouvrirPremierePeriode() {
      ? 'Dépassé de ' + (Math.abs(h) < 48 ? Math.abs(h) + ' h' : Math.round(Math.abs(h) / 24) + ' j')
      : h < 48 ? 'Encore ' + h + ' h' : 'Encore ' + Math.round(h / 24) + ' j';
    
+   /* perte faux : bac de glace fini (vendu) sans que sa fin ait été tracée.
+      Il sort des produits ouverts sans entrer au registre des pertes : le
+      compter jeté (3 ou 5 L pleins) gonflait le poids jeté de l'écart. */
+   /* etape (facultatif, bcEtapes de bacs.js) : un nouvel essai après une panne
+      n'inscrit pas la perte une seconde fois. */
+   async function retirerLotOuvert(f, perte, declare, mois, etape) {
+     /* Jeté avant sa date (contrôle des bacs) : abîmé, pas périmé. */
+     const perime = f.c === 'rouge';
+     /* Litrage réel du lot : sa taille de bac pour une glace (5 L par
+        défaut si elle n'a pas été saisie), 0 pour le reste — une
+        chantilly ou un coulis n'a pas de litrage de glace, et lui
+        compter 5 L faussait l'écart de stock. */
+     const glace = f.type === 'g' || f.famille === 'glace';
+     const litrage = glace ? (num(f.taille) || FOURNISSEUR.tailleParDefaut) : 0;
+     if (perte) {
+       const inscrire = () => DB.push('pertes:' + today(), { id:uid(), produit:f.nom + ' (lot ' + f.lot + ')', nombre:1,
+         litrage:litrage, parUnite:true, motif:perime ? 'perime' : 'casse', par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() });
+       await (etape ? etape('perte', inscrire) : inscrire());
+       await cumulerPertesMois(today());
+     }
+     /* Marqué jeté plutôt que supprimé : « lots: » est fusionné avec la
+        copie du serveur, qui faisait revenir une clé supprimée. */
+     const moisLot = f.mois || mois || monthKey(today());
+     const rec = await DB.get('lots:' + moisLot, {});
+     if (rec[f.cle]) {
+       rec[f.cle] = Object.assign({}, rec[f.cle], { jete:nowISO(), jeteLot:f.lot, jetePar:STATE.user.prenom,
+                                                 fini:!perte });
+       await DB.set('lots:' + moisLot, rec);
+     }
+     await feed(perte ? 'warn' : 'ok', STATE.user.prenom + (perte ? ' a jeté ' + f.nom + (perime ? ' (DLC dépassée)' : ' (abîmé, avant sa date)')
+       : declare ? ' a déclaré fini ' + (glace ? 'le bac ' : '') + f.nom + ' (lot ' + f.lot + ')'
+       : ' a retiré ' + f.nom + ' (bac fini, non tracé)'));
+     toast(perte ? 'Perte enregistrée' : declare ? (glace ? 'Bac fini, retiré de la vitrine' : 'Produit fini, retiré des produits ouverts')
+       : 'Bac retiré, sans perte');
+   }
+
    V.frigo = async function () {
      /* Mois propre au Frigo : le sélecteur ne déplace plus la date de travail
         de toute l'application (STATE.jour), qui faisait ensuite saisir les
@@ -4863,35 +4908,8 @@ function ouvrirPremierePeriode() {
    
      $('#mm').onchange = e => { STATE.moisFrigo = e.target.value || null; rendre('frigo'); };
    
-     /* perte faux : bac de glace fini (vendu) sans que sa fin ait été tracée.
-        Il sort des produits ouverts sans entrer au registre des pertes : le
-        compter jeté (3 ou 5 L pleins) gonflait le poids jeté de l'écart. */
      const retirerLot = async (f, perte, declare) => {
-       /* Litrage réel du lot : sa taille de bac pour une glace (5 L par
-          défaut si elle n'a pas été saisie), 0 pour le reste — une
-          chantilly ou un coulis n'a pas de litrage de glace, et lui
-          compter 5 L faussait l'écart de stock. */
-       const glace = f.type === 'g' || f.famille === 'glace';
-       const litrage = glace ? (num(f.taille) || FOURNISSEUR.tailleParDefaut) : 0;
-       if (perte) {
-         await DB.push('pertes:' + today(), { id:uid(), produit:f.nom + ' (lot ' + f.lot + ')', nombre:1,
-           litrage:litrage, parUnite:true, motif:'perime', par:STATE.user.prenom, employe:STATE.user.id, at:nowISO() });
-         await cumulerPertesMois(today());
-       }
-       /* Marqué jeté plutôt que supprimé : « lots: » est fusionné avec la
-          copie du serveur, qui faisait revenir une clé supprimée. */
-       const moisLot = f.mois || mois;
-       const rec = await DB.get('lots:' + moisLot, {});
-       if (rec[f.cle]) {
-         rec[f.cle] = Object.assign({}, rec[f.cle], { jete:nowISO(), jeteLot:f.lot, jetePar:STATE.user.prenom,
-                                                   fini:!perte });
-         await DB.set('lots:' + moisLot, rec);
-       }
-       await feed(perte ? 'warn' : 'ok', STATE.user.prenom + (perte ? ' a jeté ' + f.nom + ' (DLC dépassée)'
-         : declare ? ' a déclaré fini ' + (glace ? 'le bac ' : '') + f.nom + ' (lot ' + f.lot + ')'
-         : ' a retiré ' + f.nom + ' (bac fini, non tracé)'));
-       toast(perte ? 'Perte enregistrée' : declare ? (glace ? 'Bac fini, retiré de la vitrine' : 'Produit fini, retiré des produits ouverts')
-         : 'Bac retiré, sans perte');
+       await retirerLotOuvert(f, perte, declare, mois);
        rendre('frigo');
      };
      /* Bac de glace terminé avant sa date limite : il sort de la vitrine
